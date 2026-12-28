@@ -161,6 +161,7 @@ main{position:relative;overflow:hidden}
 label.set{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px;font-size:18px}
 label.set input[type=range]{grid-column:1/-1}
 label.set b{color:var(--acc-ink)}
+@media (max-height:720px){#sp-set{gap:8px;padding-top:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}#sp-set .card{gap:3px!important;padding:8px 16px}#sp-set input[type=range]{margin:0}}
 .toggle{display:flex!important;align-items:center;justify-content:space-between;min-height:52px}
 .toggle input{width:28px;height:28px}
 ul.tips{margin:0;padding:0;list-style:none;display:grid;gap:12px}
@@ -178,6 +179,7 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
     <label class="set">거리 허용 오차 <b id="vDist"></b><input type="range" id="setDist" min="0.05" max="0.3" step="0.01"></label>
   </div>
   <p class="sub">이 앱은 먼저 울리지 않아요. 알림이 필요하면 휴대폰 시계 앱에서 알람음을 끄고 진동만 켜서 쓰세요.</p>
+  <button id="btnFeedback">건의하기</button>
 </div>
 <div class="spane hidden" id="sp-guide">
   <div class="card"><h3 style="margin-bottom:10px">거치대로 찍기</h3><ul class="tips">
@@ -712,6 +714,9 @@ $('btnPlaceDel').addEventListener('click', e => {
 // ---------- 톱니바퀴: 설정 / 촬영 안내 / 백업 ----------
 $('btnGear').addEventListener('click', () => { renderAll(); $('sheet').classList.remove('hidden'); });
 $('btnSheetClose').addEventListener('click', () => $('sheet').classList.add('hidden'));
+// 건의하기: 구글 폼 응답 화면을 새 창으로 연다 (편집 주소 /edit 를 넣지 말 것)
+const FEEDBACK_URL = 'https://docs.google.com/forms/d/1igdBOD1tWQAV90XoHiqt-oBRNUHKeXQYd6PjakeyGAk/viewform';
+$('btnFeedback').addEventListener('click', () => window.open(FEEDBACK_URL, '_blank', 'noopener'));
 $('sheetSeg').addEventListener('click', e => {
   const b = e.target.closest('button[data-sp]'); if (!b) return;
   for (const x of $('sheetSeg').children) x.setAttribute('aria-selected', x === b);
