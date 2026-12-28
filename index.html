@@ -161,7 +161,10 @@ main{position:relative;overflow:hidden}
 label.set{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px;font-size:18px}
 label.set input[type=range]{grid-column:1/-1}
 label.set b{color:var(--acc-ink)}
-@media (max-height:720px){#sp-set{gap:8px;padding-top:0;padding-bottom:calc(8px + env(safe-area-inset-bottom))}#sp-set .card{gap:3px!important;padding:8px 16px}#sp-set input[type=range]{margin:0}}
+#sheetSeg button{padding-left:4px;padding-right:4px;white-space:nowrap}
+#sp-feedback{overflow:hidden;gap:8px}
+#sp-feedback iframe{flex:1;min-height:0;width:100%;border:0;border-radius:16px;background:#fff}
+#sp-feedback a{color:var(--sub);font-size:18px;text-align:center;padding:10px}
 .toggle{display:flex!important;align-items:center;justify-content:space-between;min-height:52px}
 .toggle input{width:28px;height:28px}
 ul.tips{margin:0;padding:0;list-style:none;display:grid;gap:12px}
@@ -169,7 +172,7 @@ ul.tips li{position:relative;padding-left:22px}
 ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;height:7px;border-radius:50%;background:var(--acc)}
 </style>
 <div class="sheethead"><h2>설정과 안내</h2><button class="iconbtn" id="btnSheetClose" aria-label="닫기"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-<div class="seg" id="sheetSeg"><button data-sp="set" aria-selected="true">설정</button><button data-sp="guide" aria-selected="false">촬영 안내</button><button data-sp="backup" aria-selected="false">백업</button></div>
+<div class="seg" id="sheetSeg"><button data-sp="set" aria-selected="true">설정</button><button data-sp="guide" aria-selected="false">촬영 안내</button><button data-sp="backup" aria-selected="false">백업</button><button data-sp="feedback" aria-selected="false">건의하기</button></div>
 <div class="spane" id="sp-set">
   <div class="card" style="display:grid;gap:10px">
     <label class="set toggle">소리 안내 (음성·삐 소리) <input type="checkbox" id="setVoice"></label>
@@ -179,7 +182,6 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
     <label class="set">거리 허용 오차 <b id="vDist"></b><input type="range" id="setDist" min="0.05" max="0.3" step="0.01"></label>
   </div>
   <p class="sub">이 앱은 먼저 울리지 않아요. 알림이 필요하면 휴대폰 시계 앱에서 알람음을 끄고 진동만 켜서 쓰세요.</p>
-  <button id="btnFeedback">건의하기</button>
 </div>
 <div class="spane hidden" id="sp-guide">
   <div class="card"><h3 style="margin-bottom:10px">거치대로 찍기</h3><ul class="tips">
@@ -204,6 +206,10 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
     <button class="ghost" id="btnImport">백업 불러오기</button>
     <input type="file" id="importFile" accept=".json,application/json" class="hidden">
   </div>
+</div>
+<div class="spane hidden" id="sp-feedback">
+  <iframe id="fbFrame" title="건의하기 폼"></iframe>
+  <a id="fbLink" target="_blank" rel="noopener">폼이 안 보이면 새 창으로 열기</a>
 </div>
 </section>
 
@@ -714,13 +720,14 @@ $('btnPlaceDel').addEventListener('click', e => {
 // ---------- 톱니바퀴: 설정 / 촬영 안내 / 백업 ----------
 $('btnGear').addEventListener('click', () => { renderAll(); $('sheet').classList.remove('hidden'); });
 $('btnSheetClose').addEventListener('click', () => $('sheet').classList.add('hidden'));
-// 건의하기: 구글 폼 응답 화면을 새 창으로 연다 (편집 주소 /edit 를 넣지 말 것)
+// 건의하기: 탭을 처음 열 때만 구글 폼을 화면 안에 불러온다 (편집 주소 /edit 를 넣지 말 것)
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdHfCif0LuH4gjvX6VKAKPUeLYcmmcdGO46isM0STQnJtDC-g/viewform';
-$('btnFeedback').addEventListener('click', () => window.open(FEEDBACK_URL, '_blank', 'noopener'));
+$('fbLink').href = FEEDBACK_URL;
 $('sheetSeg').addEventListener('click', e => {
   const b = e.target.closest('button[data-sp]'); if (!b) return;
   for (const x of $('sheetSeg').children) x.setAttribute('aria-selected', x === b);
-  for (const k of ['set', 'guide', 'backup']) $('sp-' + k).classList.toggle('hidden', k !== b.dataset.sp);
+  if (b.dataset.sp === 'feedback' && !$('fbFrame').src) $('fbFrame').src = FEEDBACK_URL + '?embedded=true';
+  for (const k of ['set', 'guide', 'backup', 'feedback']) $('sp-' + k).classList.toggle('hidden', k !== b.dataset.sp);
 });
 for (const [id, k] of [['setSep', 'sepMax'], ['setRoll', 'rollTol'], ['setPitch', 'pitchTol'], ['setDist', 'distTol']])
   $(id).addEventListener('input', e => { S[k] = Number(e.target.value); save(); renderAll(); });
