@@ -189,7 +189,8 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
   <div class="card"><h3 style="margin-bottom:10px">폰 들고 찍기</h3><ul class="tips">
     <li>폰을 <b>세로로</b> 들고 머리부터 어깨까지 옆모습을 비춰요.</li>
     <li><b>어깨에서 귀 높이</b>로, 폰을 똑바로 세워 들어주세요.</li>
-    <li>화면 안내와 소리를 따라 각도·거리를 맞추면 자동으로 찍혀요.</li>
+    <li>귀와 어깨만 보이면 돼요. 손이 조금 흔들려도 <b>맞는 순간만 모아</b> 자동으로 찍혀요.</li>
+    <li>팔이 짧거나 힘들면 폰을 컵이나 책에 기대고 <b>거치대로 찍기</b>를 쓰세요. 점수도 더 정확해요.</li>
     <li>거치대로 찍을 때와 <b>기준과 기록이 따로</b>예요. 처음 한 번은 기준도 이 방식으로 찍어주세요.</li>
   </ul></div>
   <p class="sub">손은 무릎 위에 두고, 귀와 어깨가 머리카락이나 옷에 가리지 않게 해주세요.</p>
@@ -487,7 +488,8 @@ function tiltState(L) {
   if (!gravSeen || !grav || !L.grav) return null;
   const c = rp(grav), b = rp(L.grav);
   const dR = Math.abs(c.roll - b.roll), dP = Math.abs(c.pitch - b.pitch);
-  return { dR, dP, ok: dR < S.rollTol && dP < S.pitchTol, excess: Math.max(dR / S.rollTol, dP / S.pitchTol) };
+  const H = sess?.helper, rT = H ? Math.max(4, S.rollTol) : S.rollTol, pT = H ? Math.max(18, S.pitchTol) : S.pitchTol;   // 손에 들면 앞뒤 기울기는 넉넉하게
+  return { dR, dP, rT, pT, ok: dR < rT && dP < pT, excess: Math.max(dR / rT, dP / pT) };
 }
 // 주차 센서처럼: 기준에 가까울수록 삐 소리가 빨라지고, 맞으면 높은 '딩'
 let lastTick = 0, tiltWasOk = true;
@@ -526,6 +528,10 @@ function analyze(lm, W, H) {
   out.visOk = ear.v > 0.6 && sh.v > 0.6 && nose.v > 0.5;
   out.hipOk = hip.v > 0.5 && hip.ny < 0.98;
   out.sep = Math.abs(shL.x - shR.x) / Math.max(headLen, 1);      // 0에 가까울수록 정확한 측면
+  // 카메라가 내 몸의 앞쪽(-1)에 치우쳤는지 등 쪽(+1)에 치우쳤는지: 가까운 어깨가 먼 어깨보다 뒤에 보이면 카메라가 앞쪽에 있는 것
+  const far = side === 'L' ? shR : shL;
+  const face = Math.sign(nose.x - (P(7).x + P(8).x) / 2) || f;   // 뒤에서 보일 때도 안 뒤집히게 두 귀 가운데를 기준으로
+  out.camDir = Math.sign((sh.x - far.x) * face) || -1;
   out.inFrame = [ear, sh, nose].every(p => p.nx > 0.03 && p.nx < 0.97 && p.ny > 0.03 && p.ny < 0.97);
   // 목 각도: 어깨→귀 선과 수평선 사이 각. 90°=귀가 어깨 바로 위, 작을수록 거북목
   out.neck = deg(Math.atan2(sh.y - ear.y, (ear.x - sh.x) * f));
@@ -787,7 +793,7 @@ const MODES = {
 // 폰 들고 찍기용 안내 문구 (셀카 카메라)
 Object.assign(MODES.natural, { hintH: '폰을 세로로 들고 옆모습이 머리부터 어깨까지 보이게 비춰주세요. 자세는 평소처럼 편하게요.', voiceH: '폰을 들고 옆모습을 비춰주세요. 자세는 평소처럼 편하게 계시면 됩니다.' });
 Object.assign(MODES.ideal, { hintH: '폰은 그대로 두고, 턱을 당기고 어깨를 펴서 가장 바른 자세를 만드세요.', voiceH: '폰은 그대로 두고, 가장 바른 자세를 만들어 주세요.' });
-Object.assign(MODES.check, { hintH: '기준 때처럼 폰을 들고 옆모습을 비춰주세요. 자세는 고치지 말고 그대로요.', voiceH: '폰을 들고 옆모습을 비춰주세요. 자세는 고치지 말고 그대로 계세요.' });
+Object.assign(MODES.check, { hintH: '폰을 들고 옆모습을 비춰주세요. 멈춰 있지 않아도 돼요. 맞는 순간을 골라 찍어요.', voiceH: '폰을 들고 옆모습을 비춰주세요. 자세는 고치지 말고 그대로 계세요.' });
 const voiceOf = (mode, helper) => helper ? MODES[mode].voiceH : MODES[mode].voiceStart;
 let sess = null, stream = null, raf = 0, wake = null;
 const video = $('video'), ov = $('overlay'), octx = ov.getContext('2d');
@@ -805,11 +811,13 @@ async function startSession(L, mode) {
   $('msg').textContent = '카메라와 모델을 준비하고 있어요…';
   try {
     if (!stream) {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: me.helper ? 960 : 720 } }, audio: false });
       if (!alive()) { s.getTracks().forEach(t => t.stop()); return; }   // 기다리는 사이 취소됐으면 바로 끔
       stream = s;
       for (const t of s.getVideoTracks()) t.addEventListener('ended', () => abortCam('카메라 연결이 끊겼어요. 다른 앱이 카메라를 쓰고 있지 않은지 확인하고 다시 시도해주세요.'));
     }
+    if (me.helper) try { const tr = stream.getVideoTracks()[0], z = tr.getCapabilities?.().zoom; if (z) await tr.applyConstraints({ advanced: [{ zoom: z.min }] }); } catch (e) {}   // 팔이 짧아도 들어오게 가장 넓게
+    if (!alive()) return;
     video.srcObject = stream; await video.play();
   } catch (e) { if (alive()) $('msg').textContent = '카메라를 열 수 없어요. https 주소에서 열었는지, 카메라 권한을 허용했는지 확인해주세요.'; return; }
   try { await loadModel(); } catch (e) { if (alive()) $('msg').textContent = '자세 인식 모델을 불러오지 못했어요. 인터넷 연결을 확인해주세요.'; console.error(e); return; }
@@ -845,13 +853,14 @@ function evaluate(a) {
   add('vis', '귀·어깨 보임', a.visOk, '귀와 어깨가 잘 보이게 해주세요. 머리카락이나 옷이 가리지 않게요.');
   add('frame', '화면 안', a.inFrame, H ? '머리부터 어깨까지 화면 안에 들어오게 비춰주세요.' : '머리와 어깨가 화면 안에 들어오게 위치를 맞춰주세요.');
   const sideMatch = !L.side || L.side === a.side;
-  add('side', '정확한 측면', a.sep < S.sepMax && sideMatch,
-    !sideMatch ? `반대쪽으로 앉으셨어요. ${L.side === 'L' ? '왼쪽' : '오른쪽'} 어깨가 카메라를 향하게 돌아앉아 주세요.` : H ? '폰을 옆으로 조금 옮겨서 정확히 옆모습이 보이게 해주세요.' : '의자를 조금 더 돌려서 정확히 옆모습이 보이게 해주세요.');
+  add('side', '정확한 측면', a.sep < (H ? Math.max(1.1, S.sepMax) : S.sepMax) && sideMatch,
+    !sideMatch ? `반대쪽으로 앉으셨어요. ${L.side === 'L' ? '왼쪽' : '오른쪽'} 어깨가 카메라를 향하게 돌아앉아 주세요.` : H ? (a.camDir < 0 ? '폰이 얼굴 앞쪽에 있어요. 등 쪽으로 조금 옮겨주세요.' : '폰이 등 쪽에 있어요. 얼굴 앞쪽으로 조금 옮겨주세요.')
+      : (a.camDir < 0 ? '몸 앞쪽이 보여요. 의자를 폰 반대쪽으로 조금 더 돌려주세요.' : '등이 보여요. 의자를 폰 쪽으로 조금 돌려주세요.'));
   if (L.headN) {
     const r = a.headN / L.headN;
-    add('dist', '거리', Math.abs(r - 1) < S.distTol, H ? (r > 1 ? '폰을 조금 더 멀리 들어주세요.' : '폰을 조금 더 가까이 들어주세요.') : r > 1 ? '카메라에서 조금 멀어져 주세요.' : '카메라에 조금 가까이 와주세요.');
+    add('dist', '거리', Math.abs(r - 1) < (H ? Math.max(0.4, S.distTol) : S.distTol), H ? (r > 1 ? '폰을 조금 더 멀리 들어주세요.' : '폰을 조금 더 가까이 들어주세요.') : r > 1 ? '카메라에서 조금 멀어져 주세요.' : '카메라에 조금 가까이 와주세요.');
   } else {
-    add('dist', '거리', a.headN > 0.035 && a.headN < 0.2, H ? (a.headN >= 0.2 ? '폰을 조금 더 멀리 들어주세요.' : '폰을 조금 더 가까이 들어주세요.') : a.headN >= 0.2 ? '카메라에서 조금 멀어져 주세요.' : '카메라에 조금 가까이 와주세요.');
+    add('dist', '거리', a.headN > 0.035 && a.headN < (H ? 0.3 : 0.2), H ? (a.headN >= 0.3 ? '폰을 조금 더 멀리 들어주세요.' : '폰을 조금 더 가까이 들어주세요.') : a.headN >= 0.2 ? '카메라에서 조금 멀어져 주세요.' : '카메라에 조금 가까이 와주세요.');
   }
   return checks;
 }
@@ -864,12 +873,12 @@ function loop() {
   const now = performance.now();
   // 폰 각도를 먼저 맞춤 (사람이 앉기 전에도 동작)
   const t = tiltState(sess.L);
-  tiltSound(t, now);
-  if (t && !t.ok && !sess.capturing) {
+  if (!sess.helper) tiltSound(t, now);
+  if (t && !t.ok && !sess.capturing && !sess.helper) {
     octx.clearRect(0, 0, W, H); drawGhost(W, H);
     updateBg(null, now);
     $('checks').innerHTML = `<span class="${t.dR < S.rollTol ? 'ok' : 'no'}">좌우 기울기 차이 ${t.dR.toFixed(1)}° / ${S.rollTol}°</span><span class="${t.dP < S.pitchTol ? 'ok' : 'no'}">앞뒤 기울기 차이 ${t.dP.toFixed(1)}° / ${S.pitchTol}°</span>${bgChip(sess.bg)}`;
-    $('msg').textContent = sess.helper ? '폰을 기준 때와 같은 각도로 똑바로 들어주세요. 삐 소리가 빨라지는 쪽으로 천천히 기울여 보세요' : t.dR >= S.rollTol ? '폰이 옆으로 기울었어요. 폰 아랫면이 책상에 평평하게 닿게 세워주세요' : '폰을 기대는 각도를 천천히 바꿔보세요. 삐 소리가 빨라지면 맞아가는 거예요';
+    $('msg').textContent = t.dR >= S.rollTol ? '폰이 옆으로 기울었어요. 폰 아랫면이 책상에 평평하게 닿게 세워주세요' : '폰을 기대는 각도를 천천히 바꿔보세요. 삐 소리가 빨라지면 맞아가는 거예요';
     say('폰 각도를 맞춰주세요. 소리가 빨라지는 쪽으로 천천히 움직이세요.');
     sess.okSince = 0; sess.samples = []; return;
   }
@@ -882,10 +891,11 @@ function loop() {
   if (!sess.capturing) updateBg(a, now);
   drawLive(a);
   const checks = evaluate(a);
-  if (t) checks.unshift({ label: `폰 각도 OK`, ok: true });
+  if (t) checks.unshift({ label: t.ok ? '폰 각도 OK' : '폰 각도', ok: t.ok, fix: t.dR >= t.rT ? '폰이 옆으로 기울었어요. 똑바로 세워 들어주세요.' : '폰이 앞이나 뒤로 많이 기울었어요. 조금 더 세워 들어주세요.' });
   renderChecks(checks);
   const bad = checks.find(c => !c.ok);
 
+  if (sess.helper) { collectHand(a, bad, now); return; }
   if (sess.capturing) { captureFrame(a, !bad, now); return; }
 
   if (bad) { sess.okSince = 0; sess.samples = []; $('msg').textContent = bad.fix; say(bad.fix); return; }
@@ -903,6 +913,29 @@ function loop() {
   }
 }
 
+// 폰 들고 찍기: 손은 계속 흔들리므로 멈춰 있으라고 하지 않고, 조건이 맞는 순간의 화면만 모아 중앙값을 씀
+const HAND_N = 16, HAND_MS = 800;
+function collectHand(a, bad, now) {
+  if (!sess.t0) sess.t0 = now;
+  if (sess.mode === 'ideal' && now - sess.t0 < 1500) { $('msg').textContent = '가장 바른 자세를 만들어 주세요'; return; }   // 자세 잡을 시간
+  sess.cap = sess.cap.filter(x => now - x.t < 6000);
+  if (bad) {
+    if (!sess.badSince) sess.badSince = now;
+    if (now - sess.badSince > 700) { $('msg').textContent = bad.fix; say(bad.fix); }   // 잠깐 벗어난 건 말하지 않음
+  } else {
+    sess.badSince = 0; sess.cap.push({ t: now, a });
+    if (sess.cap.length === 8) sess.thumb = snapshot();
+    $('msg').textContent = '좋아요. 찍고 있어요';
+  }
+  $('prog').style.width = Math.min(100, sess.cap.length / HAND_N * 100) + '%';
+  if (bad || sess.cap.length < HAND_N || now - sess.cap[0].t < HAND_MS) return;
+  if (std(sess.cap.map(x => x.a.neck)) > 5) { sess.cap = sess.cap.slice(-HAND_N / 2); return; }   // 자세가 바뀌는 중이면 조금 더 모음
+  const good = sess.cap.map(x => x.a);
+  $('prog').style.width = '0'; sess.cap = []; sess.t0 = 0; sess.badSince = 0;
+  if (!sess.thumb) sess.thumb = snapshot();
+  saveShot(good);
+}
+
 const CAP_MS = 1600;
 function captureFrame(a, ok, now) {
   const p = Math.min(1, (now - sess.t0) / CAP_MS);
@@ -917,6 +950,9 @@ function captureFrame(a, ok, now) {
   if (good.length < 8 || good.length / sess.cap.length < 0.6) {
     sess.okSince = 0; say('움직임이 있어서 다시 찍을게요.', true); $('msg').textContent = '다시 촬영할게요'; return;
   }
+  saveShot(good);
+}
+function saveShot(good) {
   beep(1320, 160);
   showDone();
   const neckArr = good.map(g => g.neck), shArr = good.filter(g => g.trunk != null).map(g => g.trunk);
@@ -1110,6 +1146,7 @@ function drawGhost(W, H) {
   const P = k => ({ x: ref.raw[k].x * W, y: ref.raw[k].y * H });
   drawStick(octx, { ear: P('ear'), sh: P('sh'), hip: ref.trunk != null ? P('hip') : null }, 'rgba(255,255,255,.45)', W, H, [10, 10], Math.max(3, W / 300));
   // 기준 때 귀가 있던 자리: 흰 + (여기에 귀를 맞춰요)
+  if (sess.helper) return;   // 손에 들 때는 귀 자리를 맞추지 않아도 됨
   const e = P('ear'); drawPlus(octx, e.x, e.y, Math.max(18, W / 22), '#fff', Math.max(4, W / 200));
 }
 function drawLive(a) {
@@ -1124,13 +1161,12 @@ function drawLive(a) {
 // 측정(check) 때만 써요. 10초 안에 못 맞추면 그대로 찍어요(폰 위치가 바뀐 날을 위해).
 function earGuide(a, now) {
   const ref = sess.mode === 'check' && sess.L.ideal?.raw?.ear;
-  if (!ref) return null;
+  if (!ref || sess.helper) return null;
   const W = ov.width, dx = (a.ear.x - ref.x * W) * a.f;
   const tol = Math.max(0.03 * W, 0.6 * a.headLen);
   if (Math.abs(dx) <= tol) { sess.earSince = 0; return null; }
   if (!sess.earSince) sess.earSince = now;
   if (now - sess.earSince > 10000) return null;
-  if (sess.helper) return '흰 십자에 귀가 오도록 폰을 옆으로 옮겨 주세요.';
   return dx > 0 ? '머리를 조금 뒤로 옮겨 주세요. 귀를 흰 십자에 맞춰요.' : '머리를 조금 앞으로 옮겨 주세요. 귀를 흰 십자에 맞춰요.';
 }
 function renderChecks(cs) {
