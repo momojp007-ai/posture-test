@@ -437,7 +437,7 @@ function normalize() {
   if (!store.placeList.includes(store.cur.place)) store.cur.place = store.placeList[0];
   if (!store.cur.camMode) store.cur.camMode = 'self';
   for (const x of store.profiles) if (x.history) x.history = x.history.filter(h => typeof h.score === 'number' && !isNaN(h.score));   // 점수를 못 낸 기록은 버림
-  for (const x of store.profiles) { if (!x.mode) x.mode = camOf(x); if (!x.side) x.side = x.natural?.side || 'L'; }
+  for (const x of store.profiles) { if (!x.mode) x.mode = camOf(x); if (!x.sideOk) { const f = x.natural?.face || x.natural?.f; if (x.natural && f) x.natural.face = f; x.side = f ? (f < 0 ? 'L' : 'R') : x.side || 'L'; x.sideOk = 1; } }   // 예전에 잘못 읽은 쪽을 얼굴 방향으로 바로잡음
   pickSide();   // 나누기 전 기록에 방식 표시
 }
 normalize();
@@ -459,7 +459,7 @@ const allPlaces = () => store.placeList;
 const hasBatchim = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 !== 0; };
 function profileOf(pid, place, create, mode = store.cur.camMode, side = store.cur.side) {
   let L = store.profiles.find(x => x.personId === pid && x.place === place && camOf(x) === mode && x.side === side);
-  if (!L && create) { L = { id: 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), personId: pid, place, mode, side, history: [] }; store.profiles.push(L); }
+  if (!L && create) { L = { id: 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), personId: pid, place, mode, side, sideOk: 1, history: [] }; store.profiles.push(L); }
   return L || null;
 }
 const curProfile = create => profileOf(store.cur.personId, store.cur.place, create);
@@ -529,8 +529,11 @@ const IDX = { L: { ear: 7, sh: 11, hip: 23, eye: 2 }, R: { ear: 8, sh: 12, hip: 
 function analyze(lm, W, H) {
   const P = i => ({ x: lm[i].x * W, y: lm[i].y * H, v: lm[i].visibility ?? 1, nx: lm[i].x, ny: lm[i].y });
   const visSum = s => lm[IDX[s].ear].visibility + lm[IDX[s].sh].visibility;
-  const side = visSum('L') >= visSum('R') ? 'L' : 'R';
-  const I = IDX[side];
+  // 어느 쪽 옆모습인지는 얼굴이 향한 방향으로 판단: 카메라 원본(좌우 안 뒤집힘)에서 화면 왼쪽을 보면 왼쪽 옆모습.
+  // 모델의 왼/오른 귀·어깨 신뢰도는 옆모습에서 비슷해서 순간순간 뒤바뀌므로 쪽 판단에 쓰지 않음
+  const faceX = lm[0].x - (lm[7].x + lm[8].x) / 2, side = faceX < 0 ? 'L' : 'R', other = side === 'L' ? 'R' : 'L';
+  const idx = visSum(other) - visSum(side) > 0.5 ? other : side;   // 모델이 좌우 이름을 바꿔 붙였을 때만 반대 점을 씀
+  const I = IDX[idx];
   const ear = P(I.ear), sh = P(I.sh), hip = P(I.hip), nose = P(0);
   const shL = P(11), shR = P(12);
   const headLen = Math.hypot(ear.x - nose.x, ear.y - nose.y);
@@ -540,8 +543,9 @@ function analyze(lm, W, H) {
   out.hipOk = hip.v > 0.5 && hip.ny < 0.98;
   out.sep = Math.abs(shL.x - shR.x) / Math.max(headLen, 1);      // 0에 가까울수록 정확한 측면
   // 카메라가 내 몸의 앞쪽(-1)에 치우쳤는지 등 쪽(+1)에 치우쳤는지: 가까운 어깨가 먼 어깨보다 뒤에 보이면 카메라가 앞쪽에 있는 것
-  const far = side === 'L' ? shR : shL;
-  const face = Math.sign(nose.x - (P(7).x + P(8).x) / 2) || f;   // 뒤에서 보일 때도 안 뒤집히게 두 귀 가운데를 기준으로
+  const far = idx === 'L' ? shR : shL;
+  const face = faceX < 0 ? -1 : 1;   // 뒤에서 보일 때도 안 뒤집히게 두 귀 가운데를 기준으로
+  out.face = face;
   out.camDir = Math.sign((sh.x - far.x) * face) || -1;
   out.inFrame = [ear, sh, nose].every(p => p.nx > 0.03 && p.nx < 0.97 && p.ny > 0.03 && p.ny < 0.97);
   // 목 각도: 어깨→귀 선과 수평선 사이 각. 90°=귀가 어깨 바로 위, 작을수록 거북목
@@ -863,9 +867,17 @@ function evaluate(a) {
   const add = (key, label, ok, fix) => checks.push({ key, label, ok, fix });
   add('vis', '귀·어깨 보임', a.visOk, '귀와 어깨가 잘 보이게 해주세요. 머리카락이나 옷이 가리지 않게요.');
   add('frame', '화면 안', a.inFrame, H ? '머리부터 어깨까지 화면 안에 들어오게 비춰주세요.' : '머리와 어깨가 화면 안에 들어오게 위치를 맞춰주세요.');
-  const sideMatch = !L.side || L.side === a.side;
-  add('side', '정확한 측면', a.sep < (H ? Math.max(1.1, S.sepMax) : S.sepMax) && sideMatch,
-    !sideMatch ? H ? `${SIDE_NAME[a.side]} 옆모습이 보여요. 폰을 ${SIDE_NAME[L.side]}으로 옮겨 들어주세요.` : `${SIDE_NAME[a.side]} 옆모습이 보여요. ${SIDE_NAME[L.side]} 어깨가 폰을 향하게 돌아앉아 주세요.` : H ? (a.camDir < 0 ? '폰이 얼굴 앞쪽에 있어요. 등 쪽으로 조금 옮겨주세요.' : '폰이 등 쪽에 있어요. 얼굴 앞쪽으로 조금 옮겨주세요.')
+  const sepOk = a.sep < (H ? Math.max(1.1, S.sepMax) : S.sepMax), now = performance.now();
+  // 기준을 찍은 뒤에는 '기준 때와 같은 방향을 보는지'만 비교 (화면 좌우가 뒤집히는 폰에서도 맞음)
+  const want = L.natural?.face || (L.side === 'L' ? -1 : 1);
+  let same = !L.side || a.face === want;
+  if (!same && sess.mode === 'natural' && sess.wrongSince && now - sess.wrongSince > 6000) sess.trust = true;   // 처음 기준 때 6초 넘게 다르게 읽히면 사용자가 고른 쪽을 믿음
+  if (sess.trust && sess.mode === 'natural') same = true;
+  if (same || !sepOk) sess.wrongSince = 0; else if (!sess.wrongSince) sess.wrongSince = now;
+  const wrong = !!sess.wrongSince && now - sess.wrongSince > 1000;   // 잠깐 잘못 읽은 것은 반대쪽이라고 말하지 않음
+  const sideMatch = same, seen = L.side === 'L' ? 'R' : 'L';
+  add('side', '정확한 측면', sepOk && sideMatch,
+    sepOk && !wrong ? '좋아요. 그대로 계세요.' : wrong ? H ? `${SIDE_NAME[seen]} 옆모습이 보여요. 폰을 ${SIDE_NAME[L.side]}으로 옮겨 들어주세요.` : `${SIDE_NAME[seen]} 옆모습이 보여요. ${SIDE_NAME[L.side]} 어깨가 폰을 향하게 돌아앉아 주세요.` : H ? (a.camDir < 0 ? '폰이 얼굴 앞쪽에 있어요. 등 쪽으로 조금 옮겨주세요.' : '폰이 등 쪽에 있어요. 얼굴 앞쪽으로 조금 옮겨주세요.')
       : (a.camDir < 0 ? '몸 앞쪽이 보여요. 의자를 폰 반대쪽으로 조금 더 돌려주세요.' : '등이 보여요. 의자를 폰 쪽으로 조금 돌려주세요.'));
   if (L.headN) {
     const r = a.headN / L.headN;
@@ -974,7 +986,7 @@ function saveShot(good) {
     neck: median(neckArr), neckSpread: std(neckArr),
     headFwd: median(good.map(g => g.headFwd)),
     trunk: shArr.length >= good.length * 0.6 ? median(shArr) : null,
-    side: good[0].side, f: good[0].f, headN: median(good.map(g => g.headN)),
+    side: good[0].side, f: good[0].f, face: Math.sign(good.reduce((x, g) => x + g.face, 0)) || 1, headN: median(good.map(g => g.headN)),
     pts: ['ear', 'sh', 'hip', 'nose'].reduce((o, k) => (o[k] = { x: median(good.map(g => g[k].x * g.f)), y: median(good.map(g => g[k].y)) }, o), {}),
     headLen: median(good.map(g => g.headLen)),
     raw: ['ear', 'sh', 'hip'].reduce((o, k) => (o[k] = { x: median(good.map(g => g[k].nx)), y: median(good.map(g => g[k].ny)) }, o), {}),
@@ -1004,7 +1016,7 @@ function showDone() {
 function finishCapture(m) {
   const L = sess.L, mode = sess.mode;
   if (mode === 'natural') {
-    L.natural = m; L.cam = sess.helper ? 'helper' : 'self'; L.side = m.side; L.headN = m.headN; L.grav = gravSeen && grav ? [...grav] : null; save(); askPersist();
+    L.natural = m; L.cam = sess.helper ? 'helper' : 'self'; L.headN = m.headN; L.grav = gravSeen && grav ? [...grav] : null; save(); askPersist();
     prepBg(L);   // 새 기준 사진의 배경선으로 교체
     say('촬영 완료. 자연 자세를 저장했어요.', true);
     sess.mode = 'ideal'; sess.okSince = 0; sess.samples = []; setModeText();
