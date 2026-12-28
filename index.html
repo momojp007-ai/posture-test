@@ -114,7 +114,7 @@ main{position:relative;overflow:hidden}
   <div class="card statcard" id="statCard"></div>
   <div class="camsel">
     <div class="seg" role="tablist" id="camSeg"><button data-cam="self">거치대로 찍기</button><button data-cam="helper">폰 들고 찍기</button></div>
-    <p class="sub" id="camNote"></p>
+    <div class="seg" role="tablist" id="sideSeg" aria-label="찍을 옆모습"><button data-side="L">왼쪽 옆모습</button><button data-side="R">오른쪽 옆모습</button></div>
   </div>
   <div class="acts" id="acts"></div>
 </div>
@@ -419,8 +419,14 @@ try {
   if (m) store = { ...store, ...m, settings: { ...store.settings, ...m.settings } };
 } catch (e) {}
 // 찍는 방식마다 기준·기록을 따로 둠: 'self' 거치대로 찍기, 'helper' 폰 들고 찍기 (둘 다 셀카 카메라)
+const SIDE_NAME = { L: '왼쪽', R: '오른쪽' };   // 찍는 옆모습마다도 기준·기록을 따로 둠
 const MODE_NAME = { self: '거치대로 찍기', helper: '폰 들고 찍기' };
 const camOf = x => x.mode || (x.cam === 'helper' ? 'helper' : 'self');   // 예전 기록은 기준을 찍은 방식으로 봄
+// 고른 쪽에 기준이 없고 반대쪽에만 있으면 그쪽을 골라 줌 (처음 열 때, 사람·방식을 바꿀 때)
+function pickSide() {
+  const c = store.cur, mine = store.profiles.filter(x => x.personId === c.personId && x.place === c.place && x.mode === c.camMode && x.natural);
+  if (!c.side || (mine.length && !mine.some(x => x.side === c.side))) c.side = mine[0]?.side || c.side || 'L';
+}
 function normalize() {
   store.people = store.people || []; store.profiles = store.profiles || []; store.places = store.places || []; store.cur = store.cur || {};
   if (!store.people.length) store.people.push({ id: 'P1', name: '거북일' });
@@ -430,7 +436,9 @@ function normalize() {
   if (!store.placeList.length) store.placeList = [...PLACE_PRESETS];
   if (!store.placeList.includes(store.cur.place)) store.cur.place = store.placeList[0];
   if (!store.cur.camMode) store.cur.camMode = 'self';
-  for (const x of store.profiles) if (!x.mode) x.mode = camOf(x);   // 나누기 전 기록에 방식 표시
+  for (const x of store.profiles) if (x.history) x.history = x.history.filter(h => typeof h.score === 'number' && !isNaN(h.score));   // 점수를 못 낸 기록은 버림
+  for (const x of store.profiles) { if (!x.mode) x.mode = camOf(x); if (!x.side) x.side = x.natural?.side || 'L'; }
+  pickSide();   // 나누기 전 기록에 방식 표시
 }
 normalize();
 let saveFailed = false;
@@ -449,14 +457,17 @@ const S = store.settings;
 const person = id => store.people.find(p => p.id === id);
 const allPlaces = () => store.placeList;
 const hasBatchim = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 !== 0; };
-function profileOf(pid, place, create, mode = store.cur.camMode) {
-  let L = store.profiles.find(x => x.personId === pid && x.place === place && camOf(x) === mode);
-  if (!L && create) { L = { id: 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), personId: pid, place, mode, history: [] }; store.profiles.push(L); }
+function profileOf(pid, place, create, mode = store.cur.camMode, side = store.cur.side) {
+  let L = store.profiles.find(x => x.personId === pid && x.place === place && camOf(x) === mode && x.side === side);
+  if (!L && create) { L = { id: 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), personId: pid, place, mode, side, history: [] }; store.profiles.push(L); }
   return L || null;
 }
 const curProfile = create => profileOf(store.cur.personId, store.cur.place, create);
 const pname = L => `${person(L.personId)?.name || '거북'}`;
-const ready = L => !!(L && L.natural && L.ideal);
+// 두 기준의 차이가 너무 작으면 점수를 낼 수 없음: 한 지표라도 최소 차이를 넘어야 쓸 수 있는 기준
+const MIN_DIFF = { neck: 3, trunk: 3, headFwd: 0.15 };
+const usable = (n, i) => { const ks = Object.keys(MIN_DIFF).filter(k => n?.[k] != null && i?.[k] != null); return !ks.length || ks.some(k => Math.abs(i[k] - n[k]) >= MIN_DIFF[k]); };
+const ready = L => !!(L && L.natural && L.ideal && usable(L.natural, L.ideal));
 
 // ---------- 음성 ----------
 let lastSaid = '', lastSaidAt = 0;
@@ -564,11 +575,11 @@ function renderAll() {
   $('ctxWho').textContent = P.name;
   const hist = L?.history || [], last = hist[hist.length - 1];
   if (!ready(L)) {
-    $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]}</p>
-      <h3>${L?.natural ? '바른 자세만 찍으면 돼요' : '기준 촬영이 필요해요'}</h3>
-      <p class="sub">① 평소 자세 ② 내가 할 수 있는 가장 바른 자세를 한 번씩 찍어두면, 그 사이에서 매번 점수를 매겨요.</p>`;
+    $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]} · ${SIDE_NAME[store.cur.side]}</p>
+      <h3>${L?.ideal ? '바른 자세를 다시 찍어주세요' : L?.natural ? '바른 자세만 찍으면 돼요' : '기준 촬영이 필요해요'}</h3>
+      <p class="sub">${L?.ideal ? '두 기준 자세가 거의 똑같이 찍혀서 점수를 낼 수 없어요. ' : ''}① 평소 자세 ② 내가 할 수 있는 가장 바른 자세를 한 번씩 찍어두면, 그 사이에서 매번 점수를 매겨요.</p>`;
   } else if (!last) {
-    $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]}</p><h3>기준 촬영 완료</h3><p class="sub">이제 하루 한 번, 편한 시간에 지금 자세를 확인하세요. 자연 자세가 0점, 바른 자세가 100점이에요.</p>`;
+    $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]} · ${SIDE_NAME[store.cur.side]}</p><h3>기준 촬영 완료</h3><p class="sub">이제 하루 한 번, 편한 시간에 지금 자세를 확인하세요. 자연 자세가 0점, 바른 자세가 100점이에요.</p>`;
   } else {
     const s = last.score;
     $('statCard').innerHTML = `<p class="sub">최근 점수 · ${fmtDate(last.t)}</p>
@@ -576,8 +587,7 @@ function renderAll() {
       <p class="sub">${s >= 80 ? '바른 자세에 거의 도달했어요' : s >= 50 ? '절반 넘게 왔어요' : '자연 자세 쪽에 가까워요'} · 측정 ${hist.length}회</p>`;
   }
   for (const b of $('camSeg').children) b.setAttribute('aria-selected', b.dataset.cam === store.cur.camMode);
-  const helper = store.cur.camMode === 'helper';
-  $('camNote').textContent = helper ? '폰을 손에 들고 옆모습을 찍어요' : '폰을 거치대에 세워두고 옆모습을 찍어요';
+  for (const b of $('sideSeg').children) b.setAttribute('aria-selected', b.dataset.side === store.cur.side);
   $('acts').innerHTML = ready(L)
     ? `<button class="pri" data-act="check">지금 자세 확인</button><div class="two"><button class="ghost" data-act="rebase">기준 다시 찍기</button><button class="ghost" data-act="ideal">바른 자세만 다시</button></div>`
     : L?.natural
@@ -588,7 +598,7 @@ function renderAll() {
   $('turtleList').innerHTML = store.people.map(p => {
     const mine = store.profiles.filter(x => x.personId === p.id);
     const nb = mine.filter(ready).length, nm = mine.reduce((a, x) => a + (x.history || []).length, 0);
-    return `<button class="pick ${p.id === P.id ? 'on' : ''}" data-pid="${esc(p.id)}"><b>${esc(p.name)}</b><small>${ready(profileOf(p.id, store.cur.place, false)) ? '✓ 기준' : '기준 없음'} · 측정 ${nm}회</small></button>`;
+    return `<button class="pick ${p.id === P.id ? 'on' : ''}" data-pid="${esc(p.id)}"><b>${esc(p.name)}</b><small>${mine.some(ready) ? '✓ 기준' : '기준 없음'} · 측정 ${nm}회</small></button>`;
   }).join('');
   // 장소 탭
   $('placeNote').textContent = `${P.name}의 장소를 골라요. 장소마다 기준을 따로 찍어요.`;
@@ -607,7 +617,7 @@ function renderAll() {
 }
 const renderHome = renderAll;
 function renderRecords(P, place, L) {
-  $('recTitle').textContent = `${P.name} · ${MODE_NAME[store.cur.camMode]}`;
+  $('recTitle').textContent = `${P.name} · ${MODE_NAME[store.cur.camMode]} · ${SIDE_NAME[store.cur.side]}`;
   const hist = (L?.history || []).filter(h => !isNaN(h.score));
   if (!hist.length) { $('recCard').innerHTML = `<div style="flex:1;display:grid;place-items:center;text-align:center"><p class="sub">${ready(L) ? '아직 측정 기록이 없어요.<br>측정 탭에서 지금 자세를 확인해보세요.' : '기준 사진이 아직 없어요.<br>측정 탭에서 기준부터 찍어주세요.'}</p></div>`; return; }
   const recent = hist.slice(-10), sc = hist.map(h => h.score), last7 = sc.slice(-7);
@@ -618,20 +628,21 @@ function renderRecords(P, place, L) {
 }
 
 // ---------- 측정 탭 동작 ----------
-$('camSeg').addEventListener('click', e => { const b = e.target.closest('button[data-cam]'); if (!b) return; store.cur.camMode = b.dataset.cam; save(); renderAll(); });
+$('camSeg').addEventListener('click', e => { const b = e.target.closest('button[data-cam]'); if (!b) return; store.cur.camMode = b.dataset.cam; pickSide(); save(); renderAll(); });
+$('sideSeg').addEventListener('click', e => { const b = e.target.closest('button[data-side]'); if (!b) return; store.cur.side = b.dataset.side; save(); renderAll(); });
 $('acts').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   flash('');
   const L = curProfile(true), act = b.dataset.act;
   if (act === 'check') startSession(L, 'check');
-  if (act === 'rebase') { L.natural = L.ideal = null; L.grav = null; L.headN = null; L.side = null; save(); startSession(L, 'natural'); }
+  if (act === 'rebase') { L.natural = L.ideal = null; L.grav = null; L.headN = null; save(); startSession(L, 'natural'); }
   if (act === 'ideal') startSession(L, 'ideal');
 });
 
 // ---------- 거북s 탭 ----------
 let pending = null;   // 한 번 더 누르면 지우는 버튼
 function resetPending() { pending = null; $('btnDelTurtle').textContent = '삭제'; $('btnPlaceDel').textContent = '삭제'; $('placeBox').classList.add('hidden'); $('renameBox').classList.add('hidden'); }
-$('turtleList').addEventListener('click', e => { const b = e.target.closest('button[data-pid]'); if (!b) return; store.cur.personId = b.dataset.pid; save(); resetPending(); renderAll(); });
+$('turtleList').addEventListener('click', e => { const b = e.target.closest('button[data-pid]'); if (!b) return; store.cur.personId = b.dataset.pid; pickSide(); save(); resetPending(); renderAll(); });
 $('btnAddTurtle').addEventListener('click', () => {
   const names = new Set(store.people.map(p => p.name));
   let k = 1; while (names.has('거북' + korNum(k))) k++;
@@ -854,7 +865,7 @@ function evaluate(a) {
   add('frame', '화면 안', a.inFrame, H ? '머리부터 어깨까지 화면 안에 들어오게 비춰주세요.' : '머리와 어깨가 화면 안에 들어오게 위치를 맞춰주세요.');
   const sideMatch = !L.side || L.side === a.side;
   add('side', '정확한 측면', a.sep < (H ? Math.max(1.1, S.sepMax) : S.sepMax) && sideMatch,
-    !sideMatch ? `반대쪽으로 앉으셨어요. ${L.side === 'L' ? '왼쪽' : '오른쪽'} 어깨가 카메라를 향하게 돌아앉아 주세요.` : H ? (a.camDir < 0 ? '폰이 얼굴 앞쪽에 있어요. 등 쪽으로 조금 옮겨주세요.' : '폰이 등 쪽에 있어요. 얼굴 앞쪽으로 조금 옮겨주세요.')
+    !sideMatch ? H ? `${SIDE_NAME[a.side]} 옆모습이 보여요. 폰을 ${SIDE_NAME[L.side]}으로 옮겨 들어주세요.` : `${SIDE_NAME[a.side]} 옆모습이 보여요. ${SIDE_NAME[L.side]} 어깨가 폰을 향하게 돌아앉아 주세요.` : H ? (a.camDir < 0 ? '폰이 얼굴 앞쪽에 있어요. 등 쪽으로 조금 옮겨주세요.' : '폰이 등 쪽에 있어요. 얼굴 앞쪽으로 조금 옮겨주세요.')
       : (a.camDir < 0 ? '몸 앞쪽이 보여요. 의자를 폰 반대쪽으로 조금 더 돌려주세요.' : '등이 보여요. 의자를 폰 쪽으로 조금 돌려주세요.'));
   if (L.headN) {
     const r = a.headN / L.headN;
@@ -914,10 +925,13 @@ function loop() {
 }
 
 // 폰 들고 찍기: 손은 계속 흔들리므로 멈춰 있으라고 하지 않고, 조건이 맞는 순간의 화면만 모아 중앙값을 씀
-const HAND_N = 16, HAND_MS = 800;
+const HAND_N = 16, HAND_MS = 800, IDEAL_PREP = 6000;
 function collectHand(a, bad, now) {
   if (!sess.t0) sess.t0 = now;
-  if (sess.mode === 'ideal' && now - sess.t0 < 1500) { $('msg').textContent = '가장 바른 자세를 만들어 주세요'; return; }   // 자세 잡을 시간
+  if (sess.mode === 'ideal') {   // 안내를 듣고 자세를 바꿀 시간을 충분히 줌
+    const left = Math.ceil((IDEAL_PREP - (now - sess.t0)) / 1000);
+    if (left > 0) { sess.cap = []; $('msg').textContent = `턱을 당기고 어깨를 펴 주세요. ${left}초 뒤에 찍어요`; return; }
+  }
   sess.cap = sess.cap.filter(x => now - x.t < 6000);
   if (bad) {
     if (!sess.badSince) sess.badSince = now;
@@ -999,11 +1013,22 @@ function finishCapture(m) {
     setTimeout(() => { if (!sess) return; sess.done = false; say(voiceOf('ideal', sess.helper), true); }, 2200);
     return;
   }
+  if (mode === 'ideal' && !usable(L.natural, m)) {   // 평소 자세와 거의 같으면 저장하지 않고 다시
+    sess.tries = (sess.tries || 0) + 1; sess.okSince = 0; sess.samples = []; sess.cap = []; sess.t0 = 0; sess.thumb = null;
+    if (sess.tries >= 3) {
+      say('두 자세의 차이가 작아요. 평소 자세부터 다시 찍어주세요.', true); stopCam(); renderHome(); show('home');
+      flash('평소 자세와 바른 자세의 차이가 너무 작아서 점수를 낼 수 없어요. 평소 자세를 찍을 때 자세를 고치지 말고 편하게 앉아 주세요. ‘처음부터 다시’를 눌러주세요.'); return;
+    }
+    const t = '평소 자세와 거의 같아요. 턱을 더 당기고 어깨를 더 펴 주세요.';
+    $('msg').textContent = t; say(t, true); sess.done = true;
+    const me = sess; setTimeout(() => { if (sess === me) sess.done = false; }, 3500); return;
+  }
   if (mode === 'ideal') {
     L.ideal = m; save(); say('촬영 완료. 바른 자세 기준을 저장했어요.', true);
     stopCam(); showResult(L, null); return;
   }
   const sc = scoreOf(L, m);
+  if (isNaN(sc.score)) { say('점수를 낼 수 없어요. 다시 찍어주세요.', true); stopCam(); renderHome(); show('home'); flash('점수를 낼 수 없었어요. 바른 자세를 다시 찍은 뒤 측정해주세요.'); return; }
   L.history = L.history || [];
   L.history.push({ t: m.t, score: sc.score, neck: m.neck, trunk: m.trunk, headFwd: m.headFwd, pts: m.pts, headLen: m.headLen, bg: m.bg });
   if (L.history.length > 300) L.history = L.history.slice(-300);
@@ -1014,9 +1039,9 @@ function finishCapture(m) {
 
 // ---------- 점수: 처음 자연 자세 = 0, 바른 자세 = 100 ----------
 const METRICS = [
-  { k: 'neck', name: '목 각도', unit: '°', minDiff: 3, desc: '어깨→귀 선이 수평과 이루는 각. 클수록 머리가 어깨 위에 있어요', ref: 90, refText: '귀가 어깨 바로 위' },
-  { k: 'trunk', name: '어깨 말림 각', unit: '°', minDiff: 3, desc: '골반→어깨 선이 앞으로 기운 각. 작을수록 어깨가 펴져 있어요', ref: 0, refText: '어깨가 골반 바로 위' },
-  { k: 'headFwd', name: '머리 전방 거리', unit: '', minDiff: 0.15, desc: '귀가 어깨보다 앞선 정도 (머리 크기 단위)', ref: 0, refText: '귀와 어깨가 수직선 위' },
+  { k: 'neck', name: '목 각도', unit: '°', minDiff: MIN_DIFF.neck, desc: '어깨→귀 선이 수평과 이루는 각. 클수록 머리가 어깨 위에 있어요', ref: 90, refText: '귀가 어깨 바로 위' },
+  { k: 'trunk', name: '어깨 말림 각', unit: '°', minDiff: MIN_DIFF.trunk, desc: '골반→어깨 선이 앞으로 기운 각. 작을수록 어깨가 펴져 있어요', ref: 0, refText: '어깨가 골반 바로 위' },
+  { k: 'headFwd', name: '머리 전방 거리', unit: '', minDiff: MIN_DIFF.headFwd, desc: '귀가 어깨보다 앞선 정도 (머리 크기 단위)', ref: 0, refText: '귀와 어깨가 수직선 위' },
 ];
 function scoreOf(L, m) {
   const parts = [];
