@@ -715,7 +715,7 @@ $('btnPlaceDel').addEventListener('click', e => {
 $('btnGear').addEventListener('click', () => { renderAll(); $('sheet').classList.remove('hidden'); });
 $('btnSheetClose').addEventListener('click', () => $('sheet').classList.add('hidden'));
 // 건의하기: 구글 폼 응답 화면을 새 창으로 연다 (편집 주소 /edit 를 넣지 말 것)
-const FEEDBACK_URL = 'https://docs.google.com/forms/d/1igdBOD1tWQAV90XoHiqt-oBRNUHKeXQYd6PjakeyGAk/viewform';
+const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdHfCif0LuH4gjvX6VKAKPUeLYcmmcdGO46isM0STQnJtDC-g/viewform';
 $('btnFeedback').addEventListener('click', () => window.open(FEEDBACK_URL, '_blank', 'noopener'));
 $('sheetSeg').addEventListener('click', e => {
   const b = e.target.closest('button[data-sp]'); if (!b) return;
