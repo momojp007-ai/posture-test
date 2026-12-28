@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>거북이는 바다로</title>
+<title>돌이켜북목</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="icon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#ffffff">
-<meta name="apple-mobile-web-app-title" content="거북이는 바다로">
+<meta name="apple-mobile-web-app-title" content="돌이켜북목">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 /* 규칙(유지): 휴대폰 세로 한 화면, 스크롤 없음 · 본문 18px 이상 · 버튼 48px 이상 · 버튼은 검은 바탕 흰 글씨 · 흰색+옅은 회색 클리닉 톤 */
@@ -92,7 +92,7 @@ main{position:relative;overflow:hidden}
 </style>
 <header class="appbar">
 <img src="icon.svg" alt="">
-<h1>거북이는 바다로</h1>
+<h1>돌이켜북목</h1>
 <button class="iconbtn" id="btnSound" aria-label="소리 끄기"></button>
 <button class="iconbtn" id="btnGear" aria-label="설정과 안내"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </header>
@@ -744,15 +744,15 @@ slides.addEventListener('scroll', () => markSlide(Math.round(slides.scrollLeft /
 $('btnResClose').addEventListener('click', () => { renderAll(); show('home'); });
 
 // ---------- 백업·복원 ----------
-const BACKUP_APP = 'turtle-to-sea';
+const BACKUP_APP = 'turtle-to-sea';   // 옛 이름이지만 바꾸지 말 것: 예전 백업 파일을 읽는 표시
 async function exportBackup() {
   const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const body = JSON.stringify({ app: BACKUP_APP, schema: 2, exportedAt: Date.now(), store: { ...store, lastBackup: Date.now() } });
-  const name = `거북이는바다로-백업-${ymd}.json`;
+  const name = `돌이켜북목-백업-${ymd}.json`;
   const file = new File([body], name, { type: 'application/json' });
   const done = () => { store.lastBackup = Date.now(); save(); renderAll(); flash(''); };
   try {
-    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: '거북이는 바다로 백업' }); done(); return; }
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: '돌이켜북목 백업' }); done(); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000); done();

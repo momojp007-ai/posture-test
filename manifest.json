@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "거북이는 바다로 (테스트)",
-  "short_name": "거북이 테스트",
+  "name": "돌이켜북목 (테스트)",
+  "short_name": "돌이켜북목 테스트",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
