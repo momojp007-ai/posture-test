@@ -555,8 +555,8 @@ async function loadModel() {
   const { FilesetResolver, PoseLandmarker } = await import(MP + '/vision_bundle.mjs');
   const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
   const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
-  try { landmarker = await PoseLandmarker.createFromOptions(fs, opts('GPU')); }
-  catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts('CPU')); }
+  // 그래픽 칩(GPU)은 쓰지 않음: 일부 폰에서 오류 없이 켜지지만 사람을 못 따라가고 점이 가운데에 멈춤
+  landmarker = await PoseLandmarker.createFromOptions(fs, opts('CPU'));
   return landmarker;
 }
 
@@ -965,11 +965,19 @@ function evaluate(a) {
   return checks;
 }
 
+// 지금 화면을 한 장 떠서 인식에 넘김 (폰에 따라 비디오를 바로 넘기면 첫 장면에 멈출 수 있음). 긴 쪽 640이면 인식에 충분하고 빠름
+const frameCv = document.createElement('canvas'), frameCtx = frameCv.getContext('2d', { willReadFrequently: true });
+function grabFrame(W, H) {
+  const k = Math.min(1, 640 / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k);
+  if (frameCv.width !== w || frameCv.height !== h) { frameCv.width = w; frameCv.height = h; }
+  frameCtx.drawImage(video, 0, 0, w, h);
+  return frameCv;
+}
 function loop() {
   raf = requestAnimationFrame(loop);
   if (!sess || sess.done || video.readyState < 2) return;
   const W = video.videoWidth, H = video.videoHeight;
-  if (ov.width !== W) { ov.width = W; ov.height = H; }
+  if (ov.width !== W || ov.height !== H) { ov.width = W; ov.height = H; }
   const now = performance.now();
   // 폰 각도를 먼저 맞춤 (사람이 앉기 전에도 동작)
   const t = tiltState(sess.L);
@@ -981,7 +989,7 @@ function loop() {
     say('폰 각도를 맞춰주세요. 소리가 빨라지는 쪽으로 천천히 움직이세요.');
     sess.okSince = 0; sess.samples = []; return;
   }
-  let res; try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
+  let res; try { res = landmarker.detectForVideo(grabFrame(W, H), now); } catch (e) { return; }
   octx.clearRect(0, 0, W, H);
   drawGhost(W, H);
   const lm = res.landmarks && res.landmarks[0];
@@ -1006,8 +1014,8 @@ function loop() {
   }
   // 정지 확인
   sess.samples.push({ t: now, neck: a.neck, x: a.ear.nx, y: a.ear.ny });
-  sess.samples = sess.samples.filter(s => now - s.t < 600);
-  const still = sess.samples.length > 5 && std(sess.samples.map(s => s.neck)) < 1.5 && std(sess.samples.map(s => s.x)) < 0.008 && std(sess.samples.map(s => s.y)) < 0.008;
+  sess.samples = sess.samples.filter(s => now - s.t < 800);
+  const still = sess.samples.length > 3 && now - sess.samples[0].t > 400 && std(sess.samples.map(s => s.neck)) < 1.5 && std(sess.samples.map(s => s.x)) < 0.008 && std(sess.samples.map(s => s.y)) < 0.008;
   if (!still) { sess.okSince = 0; $('msg').textContent = '좋아요. 그대로 멈춰 계세요'; say('좋아요. 그대로 멈춰 계세요.'); return; }
   if (!sess.okSince) sess.okSince = now;
   if (now - sess.okSince >= MODES[sess.mode].hold) {
