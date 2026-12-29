@@ -489,7 +489,9 @@ const gain = (k, n, i) => n?.[k] == null || i?.[k] == null ? null : GAIN[k](n[k]
 const counts = (k, n, i) => { const g = gain(k, n, i); return g != null && g >= MIN_DIFF[k]; };   // 점수에 쓸 수 있는 지표
 const reversed = (n, i) => ['neck', 'headFwd'].some(k => { const g = gain(k, n, i); return g != null && g <= -MIN_DIFF[k]; });   // 바른 자세가 평소보다 거북목
 const usable = (n, i) => { const ks = Object.keys(MIN_DIFF).filter(k => gain(k, n, i) != null); return !ks.length || (!reversed(n, i) && ks.some(k => counts(k, n, i))); };
-const ready = L => !!(L && L.natural && L.ideal && usable(L.natural, L.ideal));
+const MEASURE_V = 2;   // 재는 방법이 바뀌면 올림: 예전 방법으로 찍은 기준과는 비교할 수 없어 다시 찍게 함
+const oldBase = L => !!(L?.natural && (L.natural.v !== MEASURE_V || (L.ideal && L.ideal.v !== MEASURE_V)));
+const ready = L => !!(L && L.natural && L.ideal && !oldBase(L) && usable(L.natural, L.ideal));
 
 // ---------- 음성 ----------
 let lastSaid = '', lastSaidAt = 0;
@@ -577,12 +579,19 @@ function analyze(lm, W, H) {
   out.face = face;
   out.camDir = Math.sign((sh.x - far.x) * face) || -1;
   out.inFrame = [ear, sh, nose].every(p => p.nx > 0.03 && p.nx < 0.97 && p.ny > 0.03 && p.ny < 0.97);
+  // 자세는 양쪽 귀·어깨·골반의 '가운데'로 잼: 한쪽 점만 쓰면 몸이 폰 쪽으로 10도만 돌아가도 목 각도가 크게 달라짐
+  // 폰이 옆으로 기운 만큼은 센서 값으로 되돌림 (중력 x/y 비율은 아이폰·안드로이드에서 같음)
+  const mid = (p, q) => ({ x: (lm[p].x + lm[q].x) / 2 * W, y: (lm[p].y + lm[q].y) / 2 * H });
+  const earM = mid(7, 8), shM = mid(11, 12), hipM = mid(23, 24);
+  const r0 = gravSeen && grav && Math.abs(grav[1]) > 1 ? -Math.atan(grav[0] / grav[1]) : 0, rot = Math.abs(r0) < Math.PI / 6 ? r0 : 0;
+  const from = (p, q) => { const x = p.x - q.x, y = p.y - q.y; return { x: (x * Math.cos(rot) + y * Math.sin(rot)) * face, y: -x * Math.sin(rot) + y * Math.cos(rot) }; };
+  const e = from(earM, shM), t = from(shM, hipM);   // x: 얼굴 쪽이 +, y: 아래가 +
   // 목 각도: 어깨→귀 선과 수평선 사이 각. 90°=귀가 어깨 바로 위, 작을수록 거북목
-  out.neck = deg(Math.atan2(sh.y - ear.y, (ear.x - sh.x) * f));
+  out.neck = deg(Math.atan2(-e.y, e.x));
   // 머리 전방 거리: 귀가 어깨보다 앞에 있는 정도 (머리 크기 단위)
-  out.headFwd = (ear.x - sh.x) * f / Math.max(headLen, 1);
+  out.headFwd = e.x / Math.max(Math.hypot(nose.x - earM.x, nose.y - earM.y), 1);
   // 상체 기울기: 골반→어깨 선이 수직에서 앞으로 기운 각. 클수록 상체가 앞으로 기움. 어깨가 말린 정도를 직접 재는 값은 아님
-  out.trunk = out.hipOk ? deg(Math.atan2((sh.x - hip.x) * f, hip.y - sh.y)) : null;
+  out.trunk = out.hipOk ? deg(Math.atan2(t.x, -t.y)) : null;
   return out;
 }
 
@@ -609,8 +618,8 @@ function renderAll() {
   const hist = L?.history || [], last = hist[hist.length - 1];
   if (!ready(L)) {
     $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]} · ${SIDE_NAME[store.cur.side]}</p>
-      <h3>${L?.ideal ? '바른 자세를 다시 찍어주세요' : L?.natural ? '바른 자세만 찍으면 돼요' : '기준 촬영이 필요해요'}</h3>
-      <p class="sub">${L?.ideal ? (reversed(L.natural, L.ideal) ? '바른 자세가 평소보다 고개가 더 나온 채로 찍혀서 점수가 거꾸로 나와요. ' : '두 기준 자세가 거의 똑같이 찍혀서 점수를 낼 수 없어요. ') : ''}① 평소 자세 ② 내가 할 수 있는 가장 바른 자세를 한 번씩 찍어두면, 그 사이에서 매번 점수를 매겨요.</p>`;
+      <h3>${oldBase(L) ? '기준을 새로 찍어주세요' : L?.ideal ? '바른 자세를 다시 찍어주세요' : L?.natural ? '바른 자세만 찍으면 돼요' : '기준 촬영이 필요해요'}</h3>
+      <p class="sub">${oldBase(L) ? '몸이 조금 돌아가도 점수가 덜 흔들리게 재는 방법을 바꿨어요. 지난 기록은 그대로 있어요. ' : L?.ideal ? (reversed(L.natural, L.ideal) ? '바른 자세가 평소보다 고개가 더 나온 채로 찍혀서 점수가 거꾸로 나와요. ' : '두 기준 자세가 거의 똑같이 찍혀서 점수를 낼 수 없어요. ') : ''}① 평소 자세 ② 내가 할 수 있는 가장 바른 자세를 한 번씩 찍어두면, 그 사이에서 매번 점수를 매겨요.</p>`;
   } else if (!last) {
     $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]} · ${SIDE_NAME[store.cur.side]}</p><h3>기준 촬영 완료</h3><p class="sub">이제 하루 한 번, 편한 시간에 지금 자세를 확인하세요. 자연 자세가 0점, 바른 자세가 100점이에요.</p>`;
   } else {
@@ -623,7 +632,7 @@ function renderAll() {
   for (const b of $('sideSeg').children) b.setAttribute('aria-selected', b.dataset.side === store.cur.side);
   $('acts').innerHTML = ready(L)
     ? `<button class="pri" data-act="check">지금 자세 확인</button><div class="two"><button class="ghost" data-act="rebase">기준 다시 찍기</button><button class="ghost" data-act="ideal">바른 자세만 다시</button></div>`
-    : L?.natural
+    : L?.natural && !oldBase(L)
       ? `<button class="pri" data-act="ideal">바른 자세 찍기</button><button class="ghost" data-act="rebase">처음부터 다시</button>`
       : `<button class="pri" data-act="rebase">기준 촬영 시작</button>`;
   renderRecords(P, place, L);
@@ -1041,7 +1050,7 @@ function saveShot(good) {
   showDone();
   const neckArr = good.map(g => g.neck), shArr = good.filter(g => g.trunk != null).map(g => g.trunk);
   const m = {
-    neck: median(neckArr), neckSpread: std(neckArr),
+    v: MEASURE_V, neck: median(neckArr), neckSpread: std(neckArr),
     headFwd: median(good.map(g => g.headFwd)),
     trunk: shArr.length >= good.length * 0.6 ? median(shArr) : null,
     side: good[0].side, f: good[0].f, face: Math.sign(good.reduce((x, g) => x + g.face, 0)) || 1, headN: median(good.map(g => g.headN)),
