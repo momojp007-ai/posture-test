@@ -174,6 +174,8 @@ label.set b{color:var(--acc-ink)}
 .toggle input{width:28px;height:28px}
 ul.tips{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 ul.tips li{position:relative;padding-left:22px}
+ul.tips li.ear{display:flex;gap:12px;align-items:center}
+ul.tips li.ear svg{width:34px;flex:none;fill:none;stroke:var(--acc);stroke-width:14;stroke-linejoin:round}
 ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;height:7px;border-radius:50%;background:var(--acc)}
 </style>
 <div class="sheethead"><h2>설정과 안내</h2><button class="iconbtn" id="btnSheetClose" aria-label="닫기"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -191,12 +193,13 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
 <div class="spane hidden" id="sp-guide">
   <div class="card"><h3 style="margin-bottom:10px">거치대로 찍기</h3><ul class="tips">
     <li>거치대는 <b>늘 같은 자리, 같은 높이와 각도</b>로 두세요. 카메라가 귀 높이쯤이면 좋아요. 거치대가 없으면 같은 물건에 기대 세워요.</li>
-    <li>화면의 <b>하늘색 배경선</b>(문틀·벽 모서리)을 실제 배경에 맞추면 매번 같은 구도로 찍혀요.</li>
+    <li class="ear"><svg viewBox="40 8 156 282" aria-hidden="true"><path d="M66 128 C52 70 78 20 122 20 C168 20 190 62 182 112 C175 152 150 176 140 210 C131 242 118 278 90 278 C66 278 60 252 66 218 C68 200 84 184 84 166 C84 150 70 144 66 128 Z"/></svg><span>화면의 <b>귀 모양</b>이 내 귀에 겹치면 귀를 제대로 찾은 거예요. 멀리 떨어져 있으면 머리카락을 넘기고 다시 찍어주세요.</span></li>
     <li>폰 각도가 다르면 삐 소리가 나요. 빨라지는 쪽으로 움직이다가 "딩" 하면 맞은 거예요.</li>
-    <li>의자를 돌려 <b>항상 같은 쪽 옆모습</b>을 보여주고, 촬영 중엔 정면 한 지점을 보세요.</li>
+    <li>의자를 돌려 <b>항상 같은 쪽 옆모습</b>을 보여주고, 촬영 중엔 <b>폰을 보지 말고</b> 정면 한 지점을 보세요. 얼굴이 돌아가면 찍히지 않아요.</li>
   </ul></div>
   <div class="card"><h3 style="margin-bottom:10px">폰 들고 찍기</h3><ul class="tips">
     <li>폰을 <b>세로로</b> 들고 머리부터 어깨까지 옆모습을 비춰요.</li>
+    <li><b>폰을 보지 말고 정면</b>을 보면서 음성을 들어주세요. 얼굴이 폰 쪽으로 돌아가면 찍히지 않아요.</li>
     <li><b>어깨에서 귀 높이</b>로, 폰을 똑바로 세워 들어주세요.</li>
     <li>귀와 어깨만 보이면 돼요. 손이 조금 흔들려도 <b>맞는 순간만 모아</b> 자동으로 찍혀요.</li>
     <li>팔이 짧거나 힘들면 폰을 컵이나 책에 기대고 <b>거치대로 찍기</b>를 쓰세요. 점수도 더 정확해요.</li>
@@ -590,6 +593,10 @@ function analyze(lm, W, H) {
   const e = from(earM, shM), t = from(shM, hipM);   // x: 얼굴 쪽이 +, y: 아래가 +
   // 목 각도: 어깨→귀 선과 수평선 사이 각. 90°=귀가 어깨 바로 위, 작을수록 거북목
   out.neck = deg(Math.atan2(-e.y, e.x));
+  // 얼굴 방향: 고개만 폰 쪽으로 돌리거나 턱을 들면 거북목이어도 목 각도가 크게 나와서(실제 모델로 확인) 따로 봄
+  const n0 = from(nose, earM);
+  out.turn = Math.abs(lm[7].x - lm[8].x) * W / Math.max(Math.hypot(n0.x, n0.y), 1);   // 두 귀가 벌어져 보이는 정도. 정면을 보면 0.1~0.3, 30도 돌리면 0.6쯤
+  out.pitch = deg(Math.atan2(n0.y, Math.abs(n0.x)));   // 코가 귀보다 낮은 정도. +면 숙임, -면 듦
   // 머리 전방 거리: 귀가 어깨보다 앞에 있는 정도 (머리 크기 단위)
   out.headFwd = e.x / Math.max(Math.hypot(nose.x - earM.x, nose.y - earM.y), 1);
   // 상체 기울기: 골반→어깨 선이 수직에서 앞으로 기운 각. 클수록 상체가 앞으로 기움. 어깨가 말린 정도를 직접 재는 값은 아님
@@ -868,12 +875,12 @@ async function initCompany() {
 const MODES = {
   natural: { title: '1/2 · 평소 자연스러운 자세', hint: '의자를 돌려 옆모습이 카메라를 향하게 앉고, 평소처럼 편하게 계세요. 정면의 한 지점을 보세요.', hold: 600, voiceStart: '의자를 돌려 옆으로 앉아주세요. 평소처럼 편하게 계시면 됩니다.' },
   ideal: { title: '2/2 · 내가 할 수 있는 가장 바른 자세', hint: '같은 자리에서 턱을 당기고 어깨를 펴서 가장 바른 자세를 만드세요. 준비되면 그대로 멈추세요.', hold: 1200, voiceStart: '이제 가장 바른 자세를 만들어 주세요. 준비되면 그대로 멈춰 계세요.' },
-  check: { title: '지금 자세 확인', hint: '의자를 돌려 옆으로 앉으세요. 자세를 고치지 말고 그대로 계세요.', hold: 400, voiceStart: '의자를 돌려 옆으로 앉아주세요. 자세는 고치지 말고 그대로 계세요.' },
+  check: { title: '지금 자세 확인', hint: '의자를 돌려 옆으로 앉으세요. 자세를 고치지 말고 정면을 보세요.', hold: 400, voiceStart: '의자를 돌려 옆으로 앉아주세요. 자세는 고치지 말고 정면을 봐주세요.' },
 };
 // 폰 들고 찍기용 안내 문구 (셀카 카메라)
-Object.assign(MODES.natural, { hintH: '폰을 세로로 들고 옆모습이 머리부터 어깨까지 보이게 비춰주세요. 자세는 평소처럼 편하게요.', voiceH: '폰을 들고 옆모습을 비춰주세요. 자세는 평소처럼 편하게 계시면 됩니다.' });
-Object.assign(MODES.ideal, { hintH: '폰은 그대로 두고, 턱을 당기고 어깨를 펴서 가장 바른 자세를 만드세요.', voiceH: '폰은 그대로 두고, 가장 바른 자세를 만들어 주세요.' });
-Object.assign(MODES.check, { hintH: '폰을 들고 옆모습을 비춰주세요. 멈춰 있지 않아도 돼요. 맞는 순간을 골라 찍어요.', voiceH: '폰을 들고 옆모습을 비춰주세요. 자세는 고치지 말고 그대로 계세요.' });
+Object.assign(MODES.natural, { hintH: '폰을 세로로 들고 옆모습이 머리부터 어깨까지 보이게 비춰주세요. 폰을 보지 말고 정면을 보세요.', voiceH: '폰을 들고 옆모습을 비춰주세요. 자세는 평소처럼 편하게, 눈은 정면을 봐주세요.' });
+Object.assign(MODES.ideal, { hintH: '폰은 그대로 두고, 정면을 보면서 턱을 당기고 어깨를 펴세요.', voiceH: '폰은 그대로 두고, 가장 바른 자세를 만들어 주세요.' });
+Object.assign(MODES.check, { hintH: '폰을 들고 옆모습을 비춰주세요. 폰을 보지 말고 정면을 보세요. 맞는 순간을 골라 찍어요.', voiceH: '폰을 들고 옆모습을 비춰주세요. 자세는 고치지 말고 정면을 봐주세요.' });
 const voiceOf = (mode, helper) => helper ? MODES[mode].voiceH : MODES[mode].voiceStart;
 let sess = null, stream = null, raf = 0, wake = null;
 const video = $('video'), ov = $('overlay'), octx = ov.getContext('2d');
@@ -933,7 +940,8 @@ function evaluate(a) {
   const add = (key, label, ok, fix) => checks.push({ key, label, ok, fix });
   add('vis', '귀·어깨 보임', a.visOk, '귀와 어깨가 잘 보이게 해주세요. 머리카락이나 옷이 가리지 않게요.');
   add('frame', '화면 안', a.inFrame, H ? '머리부터 어깨까지 화면 안에 들어오게 비춰주세요.' : '머리와 어깨가 화면 안에 들어오게 위치를 맞춰주세요.');
-  const sepOk = a.sep < (H ? Math.max(1.1, S.sepMax) : S.sepMax), now = performance.now();
+  // 실제 모델은 정확한 옆모습에서도 가려진 어깨를 앞쪽으로 0.8~1.4만큼 치우쳐 짐작함. 각도는 가운데 점으로 재서 몸이 20도쯤 돌아가도 거의 같음
+  const sepOk = a.sep < S.sepMax + (H ? 0.7 : 0.4), now = performance.now();
   // 기준을 찍은 뒤에는 '기준 때와 같은 방향을 보는지'만 비교 (화면 좌우가 뒤집히는 폰에서도 맞음)
   const want = L.natural?.face || (L.side === 'L' ? -1 : 1);
   let same = !L.side || a.face === want;
@@ -945,6 +953,9 @@ function evaluate(a) {
   add('side', '정확한 측면', sepOk && sideMatch,
     sepOk && !wrong ? '좋아요. 그대로 계세요.' : wrong ? H ? `${SIDE_NAME[seen]} 옆모습이 보여요. 폰을 ${SIDE_NAME[L.side]}으로 옮겨 들어주세요.` : `${SIDE_NAME[seen]} 옆모습이 보여요. ${SIDE_NAME[L.side]} 어깨가 폰을 향하게 돌아앉아 주세요.` : H ? (a.camDir < 0 ? '폰이 얼굴 앞쪽에 있어요. 등 쪽으로 조금 옮겨주세요.' : '폰이 등 쪽에 있어요. 얼굴 앞쪽으로 조금 옮겨주세요.')
       : (a.camDir < 0 ? '몸 앞쪽이 보여요. 의자를 폰 반대쪽으로 조금 더 돌려주세요.' : '등이 보여요. 의자를 폰 쪽으로 조금 돌려주세요.'));
+  // 정면 보기: 기준(평소 자세) 때 얼굴 기울기와 비교
+  const p0 = L.natural?.pitch ?? 5, turned = a.turn > (H ? 0.5 : 0.42), up = a.pitch < p0 - 15, down = a.pitch > p0 + 25;
+  add('front', '정면 보기', !turned && !up && !down, turned ? '얼굴이 폰 쪽을 향해 있어요. 정면을 봐주세요. 정면인데도 안 되면 ' + (H ? '폰을 등 쪽으로 조금 옮겨주세요.' : '의자를 폰 반대쪽으로 조금 돌려주세요.') : up ? '턱이 들렸어요. 눈높이의 정면을 봐주세요.' : '고개를 숙이고 있어요. 눈높이의 정면을 봐주세요.');
   if (L.headN) {
     const r = a.headN / L.headN;
     add('dist', '거리', Math.abs(r - 1) < (H ? Math.max(0.4, S.distTol) : S.distTol), H ? (r > 1 ? '폰을 조금 더 멀리 들어주세요.' : '폰을 조금 더 가까이 들어주세요.') : r > 1 ? '카메라에서 조금 멀어져 주세요.' : '카메라에 조금 가까이 와주세요.');
@@ -986,7 +997,6 @@ function loop() {
   if (sess.capturing) { captureFrame(a, !bad, now); return; }
 
   if (bad) { sess.okSince = 0; sess.samples = []; $('msg').textContent = bad.fix; say(bad.fix); return; }
-  // 귀를 흰 +(바른 자세 때 귀 자리)에 맞추도록 앞/뒤 안내
   const eg = seatGuide(a, now);
   if (eg) { sess.okSince = 0; sess.samples = []; $('msg').textContent = eg; say(eg); return; }
   if (sess.mode === 'ideal') {   // 안내를 듣고 자세를 바꿀 시간을 줌 (말하는 도중에 찍히지 않게)
@@ -1006,14 +1016,14 @@ function loop() {
 }
 
 // 폰 들고 찍기: 손은 계속 흔들리므로 멈춰 있으라고 하지 않고, 조건이 맞는 순간의 화면만 모아 중앙값을 씀
-const HAND_N = 16, HAND_MS = 800, IDEAL_PREP = 6000;
+const HAND_N = 24, HAND_MS = 1500, IDEAL_PREP = 6000;
 function collectHand(a, bad, now) {
   if (!sess.t0) sess.t0 = now;
   if (sess.mode === 'ideal') {   // 안내를 듣고 자세를 바꿀 시간을 충분히 줌
     const left = Math.ceil((IDEAL_PREP - (now - sess.t0)) / 1000);
     if (left > 0) { sess.cap = []; $('msg').textContent = `턱을 당기고 어깨를 펴 주세요. ${left}초 뒤에 찍어요`; return; }
   }
-  sess.cap = sess.cap.filter(x => now - x.t < 6000);
+  sess.cap = sess.cap.filter(x => now - x.t < 4000);
   if (bad) {
     if (!sess.badSince) sess.badSince = now;
     if (now - sess.badSince > 700) { $('msg').textContent = bad.fix; say(bad.fix); }   // 잠깐 벗어난 건 말하지 않음
@@ -1024,7 +1034,7 @@ function collectHand(a, bad, now) {
   }
   $('prog').style.width = Math.min(100, sess.cap.length / HAND_N * 100) + '%';
   if (bad || sess.cap.length < HAND_N || now - sess.cap[0].t < HAND_MS) return;
-  if (std(sess.cap.map(x => x.a.neck)) > 5) { sess.cap = sess.cap.slice(-HAND_N / 2); return; }   // 자세가 바뀌는 중이면 조금 더 모음
+  if (std(sess.cap.map(x => x.a.neck)) > 3.5) { sess.cap = sess.cap.slice(-HAND_N / 2); return; }   // 자세가 바뀌는 중이면 조금 더 모음
   const good = sess.cap.map(x => x.a);
   $('prog').style.width = '0'; sess.cap = []; sess.t0 = 0; sess.badSince = 0;
   if (!sess.thumb) sess.thumb = snapshot();
@@ -1052,7 +1062,7 @@ function saveShot(good) {
   showDone();
   const neckArr = good.map(g => g.neck), shArr = good.filter(g => g.trunk != null).map(g => g.trunk);
   const m = {
-    v: MEASURE_V, neck: median(neckArr), neckSpread: std(neckArr),
+    v: MEASURE_V, turn: median(good.map(g => g.turn)), pitch: median(good.map(g => g.pitch)), neck: median(neckArr), neckSpread: std(neckArr),
     headFwd: median(good.map(g => g.headFwd)),
     trunk: shArr.length >= good.length * 0.6 ? median(shArr) : null,
     side: good[0].side, f: good[0].f, face: Math.sign(good.reduce((x, g) => x + g.face, 0)) || 1, headN: median(good.map(g => g.headN)),
@@ -1148,16 +1158,16 @@ function scoreOf(L, m) {
 function drawStick(ctx, pts, color, W, H, dash, lw) {
   ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw; ctx.setLineDash(dash || []); ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(pts.ear.x, pts.ear.y); ctx.lineTo(pts.sh.x, pts.sh.y); if (pts.hip) ctx.lineTo(pts.hip.x, pts.hip.y); ctx.stroke();
-  for (const p of [pts.ear, pts.sh, pts.hip]) if (p) { ctx.beginPath(); ctx.arc(p.x, p.y, lw * 1.6, 0, 7); ctx.fill(); }
+  for (const p of [pts.noEar ? null : pts.ear, pts.sh, pts.hip]) if (p) { ctx.beginPath(); ctx.arc(p.x, p.y, lw * 1.6, 0, 7); ctx.fill(); }
   ctx.restore();
 }
-// 귀 위치 + 표시: 어두운 테두리를 둘러 밝은 배경에서도 보이게
-function drawPlus(ctx, x, y, r, color, lw) {
-  ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([]);
-  for (const [c, w] of [['rgba(0,0,0,.55)', lw + 3], [color, lw]]) {
-    ctx.strokeStyle = c; ctx.lineWidth = w;
-    ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); ctx.stroke();
-  }
+// 귀 모양 선 (ear-guide.svg). 그림은 얼굴이 왼쪽을 볼 때의 귀라서 오른쪽을 보면(f=+1) 뒤집어요.
+const EAR_PATH = new Path2D('M66 128 C52 70 78 20 122 20 C168 20 190 62 182 112 C175 152 150 176 140 210 C131 242 118 278 90 278 C66 278 60 252 66 218 C68 200 84 184 84 166 C84 150 70 144 66 128 Z');
+function drawEar(ctx, x, y, h, f, color) {
+  const k = h / 258, lw = Math.max(3, h / 28);
+  ctx.save(); ctx.setLineDash([]); ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.translate(x, y); ctx.scale(f > 0 ? -k : k, k); ctx.translate(-124, -149);
+  for (const [c, w] of [['rgba(0,0,0,.55)', lw + 4], [color, lw]]) { ctx.strokeStyle = c; ctx.lineWidth = w / k; ctx.stroke(EAR_PATH); }
   ctx.restore();
 }
 function drawGhost(W, H) {
@@ -1165,17 +1175,14 @@ function drawGhost(W, H) {
   const L = sess.L, ref = L.ideal || L.natural; if (!ref?.raw) return;
   const P = k => ({ x: ref.raw[k].x * W, y: ref.raw[k].y * H });
   drawStick(octx, { ear: P('ear'), sh: P('sh'), hip: ref.trunk != null ? P('hip') : null }, 'rgba(255,255,255,.45)', W, H, [10, 10], Math.max(3, W / 300));
-  // 기준 때 귀가 있던 자리: 흰 + (여기에 귀를 맞춰요)
-  if (sess.helper) return;   // 손에 들 때는 귀 자리를 맞추지 않아도 됨
-  const e = P('ear'); drawPlus(octx, e.x, e.y, Math.max(18, W / 22), '#fff', Math.max(4, W / 200));
 }
 function drawLive(a) {
   const W = ov.width, lw = Math.max(3, W / 250);
   octx.save(); octx.strokeStyle = 'rgba(31,157,107,.8)'; octx.setLineDash([6, 8]); octx.lineWidth = 2;
   octx.beginPath(); octx.moveTo(a.sh.x, 0); octx.lineTo(a.sh.x, ov.height); octx.stroke(); octx.restore();
-  drawStick(octx, { ear: a.ear, sh: a.sh, hip: a.hipOk ? a.hip : null }, a.visOk ? '#2fd08f' : '#e0782f', W, ov.height, null, lw);
-  // 지금 찾은 귀 위치: 색 + (흰 + 와 겹치면 기준과 같은 자리)
-  drawPlus(octx, a.ear.x, a.ear.y, Math.max(12, W / 32), a.visOk ? '#2fd08f' : '#e0782f', Math.max(3, W / 260));
+  drawStick(octx, { ear: a.ear, sh: a.sh, hip: a.hipOk ? a.hip : null, noEar: 1 }, a.visOk ? '#2fd08f' : '#e0782f', W, ov.height, null, lw);
+  // 앱이 지금 찾은 귀: 귀 모양이 따라다님. 크기도 잰 머리 크기에 맞춤 (귀에 잘 겹치면 제대로 찾은 것)
+  drawEar(octx, a.ear.x, a.ear.y, Math.max(40, 0.6 * a.headLen), a.f, a.visOk ? '#2fd08f' : '#e0782f');
 }
 // 앉은 자리가 평소 기준 때와 많이 다르면 의자를 옮기라고 안내해요. 측정(check) 때만 써요.
 function seatGuide(a, now) {   // 앉은 자리 확인: 귀는 자세에 따라 움직이니 어깨로 봄
