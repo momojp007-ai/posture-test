@@ -269,6 +269,8 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
 #cmp{width:min(100%,calc(100dvh - 400px));min-width:220px;aspect-ratio:1;display:block;border-radius:18px;background:var(--card);box-shadow:var(--shadow)}
 .legend{display:flex;gap:14px;justify-content:center;font-size:16px;flex-wrap:wrap}
 .legend i{display:inline-block;width:16px;height:5px;border-radius:3px;margin-right:6px;vertical-align:middle}
+#resMetrics details .sub{overflow-wrap:break-word;word-break:keep-all}
+#resMetrics details a{display:inline-block;padding:10px 0;color:var(--acc-ink);font-weight:600}
 #resMetrics details summary{font-size:18px;font-weight:650;min-height:48px;display:flex;align-items:center;cursor:pointer}
 /* ---------- 거북이 장면: 좋으면 육지에서 엄지척, 나쁘면 바다로 엉금엉금 ---------- */
 #turtleCard{padding:0;overflow:hidden;cursor:pointer}
@@ -1120,9 +1122,9 @@ function finishCapture(m) {
 
 // ---------- 점수: 처음 자연 자세 = 0, 바른 자세 = 100 ----------
 const METRICS = [
-  { k: 'neck', name: '목 각도', unit: '°', minDiff: MIN_DIFF.neck, desc: '어깨→귀 선이 수평과 이루는 각. 클수록 머리가 어깨 위에 있어요', ref: 90, refText: '귀가 어깨 바로 위' },
-  { k: 'trunk', name: '상체 기울기', unit: '°', minDiff: MIN_DIFF.trunk, desc: '골반→어깨 선이 앞으로 기운 각. 작을수록 상체가 곧게 서 있어요', ref: 0, refText: '어깨가 골반 바로 위' },
-  { k: 'headFwd', name: '머리 전방 거리', unit: '', minDiff: MIN_DIFF.headFwd, desc: '귀가 어깨보다 앞선 정도 (머리 크기 단위)', ref: 0, refText: '귀와 어깨가 수직선 위' },
+  { k: 'neck', name: '목 각도', unit: '°', minDiff: MIN_DIFF.neck, desc: '어깨와 귀를 이은 선이 수평선과 이루는 각도입니다. 값이 클수록 머리가 어깨 바로 위에 위치합니다.', ref: 90, refText: '귀가 어깨 바로 위에 있는 상태' },
+  { k: 'trunk', name: '상체 기울기', unit: '°', minDiff: MIN_DIFF.trunk, desc: '골반과 어깨를 이은 선이 수직선에서 앞으로 기운 각도입니다. 0°에 가까울수록 상체가 곧게 선 상태입니다.', ref: 0, refText: '어깨가 골반 바로 위에 있는 상태' },
+  { k: 'headFwd', name: '머리 전방 거리', unit: '', minDiff: MIN_DIFF.headFwd, desc: '귀가 어깨보다 앞으로 나온 정도를 머리 크기에 대한 비율로 나타낸 값입니다. 0에 가까울수록 귀와 어깨가 수직으로 정렬된 상태입니다.', ref: 0, refText: '귀와 어깨가 한 수직선 위에 있는 상태' },
 ];
 const c01 = x => Math.max(0, Math.min(1, x));
 function scoreOf(L, m) {
@@ -1272,12 +1274,15 @@ function showResult(L, m, sc, ok = true) {
   showTurtle(m && !isNaN(sc.score) ? sc.score : null);
   const rec = m || L.ideal, tilted = rec.roll != null && rec.roll > 3;
   $('resMetrics').innerHTML = `<div class="mgrid">${rows}</div>
-    ${tilted ? `<p style="color:var(--warn)">폰이 옆으로 ${rec.roll.toFixed(1)}° 기울어진 채 찍혀서 수직 정렬 참고값과의 비교가 부정확해요. 기준 때와 기울기가 다르면 점수도 조금 달라질 수 있어요.</p>` : ''}
-    <details><summary>지표 설명 · 수직 정렬 참고값 출처</summary>
-    ${m ? `<p class="sub" style="margin-bottom:8px">측정 흔들림: 목 각도 ±${m.neckSpread.toFixed(1)}° (연속 촬영 프레임 간 편차)</p>` : ''}
-    ${METRICS.map(M => `<p class="sub" style="margin-bottom:8px"><b>${M.name}</b>: ${M.desc}. 수직 정렬 참고값 ${fmtV(M, M.ref)}는 ${M.refText}.</p>`).join('')}
-    <p class="sub">기준값은 옆에서 본 이상적인 정렬, 즉 귓불·어깨(견봉)·골반(대전자)이 한 수직선 위에 오는 자세에서 나왔어요. 이 수직선 정렬은 임상 자세 평가에서 쓰는 표준이지만, 실제로 이 자세를 그대로 유지하는 사람은 거의 없어서 도달 목표라기보다 방향을 알려주는 기준으로 보세요.</p>
-    <p class="sub">병원에서 거북목을 판정할 때는 귀와 목 뒤 뼈(제7경추)를 잇는 두개척추각(CVA)을 써요. 흔히 50° 이상을 정상으로, 그보다 작으면 거북목으로 봐요. 이 앱은 카메라로 목뼈를 찾을 수 없어서 어깨점을 대신 쓰기 때문에, 목 각도가 CVA보다 크게 나와요. 그래서 이 앱의 목 각도를 50°와 직접 비교하면 안 돼요.</p></details>`;
+    ${tilted ? `<p style="color:var(--warn)">폰이 옆으로 ${rec.roll.toFixed(1)}° 기울어진 상태로 촬영되었습니다. 기울기는 센서 값으로 보정하지만, 수직 정렬 참고값과의 비교 및 점수에 오차가 있을 수 있습니다.</p>` : ''}
+    <details><summary>지표 설명 · 출처</summary>
+    ${m ? `<p class="sub" style="margin-bottom:8px">측정 흔들림: 목 각도 ±${m.neckSpread.toFixed(1)}° (연속 촬영한 화면 간의 편차입니다.)</p>` : ''}
+    ${METRICS.map(M => `<p class="sub" style="margin-bottom:8px"><b>${M.name}</b>: ${M.desc} 수직 정렬 참고값 ${fmtV(M, M.ref)}${M.unit === '°' ? '는' : '은'} ${M.refText}를 뜻합니다.</p>`).join('')}
+    <p class="sub" style="margin-bottom:8px"><b>수직 정렬 참고값</b>: 옆에서 보았을 때 귀·어깨·골반이 한 수직선 위에 놓이는 자세를 기준으로 합니다. 자세 평가에 널리 쓰이는 방법이지만, 이 정렬을 ‘표준 자세’로 볼 근거가 부족하다는 비판도 있습니다<sup>1</sup>. 따라서 도달해야 할 목표가 아니라 방향을 확인하는 참고값으로 제공합니다.</p>
+    <p class="sub" style="margin-bottom:8px"><b>두개척추각(CVA)</b>: 거북목 평가에는 귀와 제7경추(목 뒤에 튀어나온 뼈)를 이은 선의 각도인 두개척추각이 널리 사용됩니다. 각도가 작을수록 머리가 앞으로 나온 상태이며, 거북목을 구분하는 기준 각도는 연구마다 다릅니다<sup>2</sup>.</p>
+    <p class="sub" style="margin-bottom:8px">이 앱은 카메라로 제7경추를 찾을 수 없어 어깨를 대신 사용합니다. 따라서 이 앱의 목 각도는 두개척추각과 다른 값이며, 서로 직접 비교할 수 없습니다.</p>
+    <p class="sub" style="margin-bottom:8px">이 앱의 점수는 본인의 평소 자세와 바른 자세를 비교한 값이며, 의학적 진단이 아닙니다. 통증이나 저림이 있으면 의료기관의 진료를 받으시기 바랍니다.</p>
+    <p class="sub" style="margin-bottom:8px"><b>출처</b><br>1. Barra-López ME. The standard posture is a myth: a scoping review. <i>J Rehabil Med</i>. 2024;56:41899. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11492508/" target="_blank" rel="noopener">원문 보기</a><br>2. Titcomb DA, et al. Evaluation of the craniovertebral angle in standing versus sitting positions in young adults with and without severe forward head posture. <i>Int J Exerc Sci</i>. 2024;17(1):73–85. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11042887/" target="_blank" rel="noopener">원문 보기</a></p></details>`;
   drawCompare(L, m);
   $('btnRetry').onclick = () => startSession(L, m ? 'check' : 'ideal');
   $('btnRetry').textContent = m ? '다시 측정' : '바른 자세 다시';
