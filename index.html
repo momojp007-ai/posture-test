@@ -260,6 +260,8 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
 .slide>*{flex-shrink:0}
 .scorerow{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;margin-top:6px}
 .scorebox{display:flex;flex-direction:column}
+.necks{white-space:nowrap}
+.necks b{color:var(--ink)}
 .scoretext{word-break:keep-all;margin:0;font-size:18px;line-height:1.45;font-weight:600}
 .resfoot{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px 16px calc(12px + env(safe-area-inset-bottom))}
 .score{font-size:72px;font-weight:300;line-height:1;letter-spacing:-0.04em}
@@ -280,7 +282,7 @@ ul.tips li::before{content:"";position:absolute;left:4px;top:.7em;width:7px;heig
 #turtleCard svg{display:block;width:100%;height:auto;aspect-ratio:360/200;max-height:26dvh}
 #turtleCard p{display:none}
 #saveWarn:not(.hidden)~.slides .replay{display:none!important}
-#saveWarn:not(.hidden)~.slides #turtleCard svg{max-height:22dvh}
+#saveWarn:not(.hidden)~.slides #turtleCard svg{max-height:18dvh}
 #turtleCard .replay{display:block;text-align:center;font-size:16px;color:var(--sub);padding:8px 0 10px}
 .tt *{transform-box:fill-box}
 .tt .t-pos,.tt .t-sink,.tt .t-bob{transform-box:view-box}
@@ -487,14 +489,14 @@ function profileOf(pid, place, create, mode = store.cur.camMode, side = store.cu
 const curProfile = create => profileOf(store.cur.personId, store.cur.place, create);
 const pname = L => `${person(L.personId)?.name || '거북'}`;
 // 두 기준의 차이가 너무 작으면 점수를 낼 수 없음: 한 지표라도 최소 차이를 넘어야 쓸 수 있는 기준
-const MIN_DIFF = { neck: 3, trunk: 3, headFwd: 0.15 };
+const MIN_DIFF = { neck: 5, trunk: 4, headFwd: 0.2 };   // 폰 높이·방향이 조금 달라도 2~4도는 흔들려서, 두 기준이 이보다 가까우면 자세와 상관없이 0점이나 100점이 됨
 // 평소(n)보다 바른 자세(i)가 좋아진 만큼. 음수면 오히려 나빠진 것 (목은 클수록, 상체·머리 거리는 0에 가까울수록 좋음)
 const GAIN = { neck: (n, i) => i - n, trunk: (n, i) => Math.abs(n) - Math.abs(i), headFwd: (n, i) => n - i };
 const gain = (k, n, i) => n?.[k] == null || i?.[k] == null ? null : GAIN[k](n[k], i[k]);
 const counts = (k, n, i) => { const g = gain(k, n, i); return g != null && g >= MIN_DIFF[k]; };   // 점수에 쓸 수 있는 지표
 const reversed = (n, i) => ['neck', 'headFwd'].some(k => { const g = gain(k, n, i); return g != null && g <= -MIN_DIFF[k]; });   // 바른 자세가 평소보다 거북목
 const usable = (n, i) => { const ks = Object.keys(MIN_DIFF).filter(k => gain(k, n, i) != null); return !ks.length || (!reversed(n, i) && ks.some(k => counts(k, n, i))); };
-const MEASURE_V = 2;   // 재는 방법이 바뀌면 올림: 예전 방법으로 찍은 기준과는 비교할 수 없어 다시 찍게 함
+const MEASURE_V = 3;   // 재는 방법이 바뀌면 올림: 예전 방법으로 찍은 기준과는 비교할 수 없어 다시 찍게 함
 const oldBase = L => !!(L?.natural && (L.natural.v !== MEASURE_V || (L.ideal && L.ideal.v !== MEASURE_V)));
 const ready = L => !!(L && L.natural && L.ideal && !oldBase(L) && usable(L.natural, L.ideal));
 
@@ -535,7 +537,7 @@ function tiltState(L) {
   if (!gravSeen || !grav || !L.grav) return null;
   const c = rp(grav), b = rp(L.grav);
   const dR = Math.abs(c.roll - b.roll), dP = Math.abs(c.pitch - b.pitch);
-  const H = sess?.helper, rT = H ? Math.max(4, S.rollTol) : S.rollTol, pT = H ? Math.max(18, S.pitchTol) : S.pitchTol;   // 손에 들면 앞뒤 기울기는 넉넉하게
+  const H = sess?.helper, rT = H ? Math.max(4, S.rollTol) : S.rollTol, pT = H ? Math.max(10, S.pitchTol) : S.pitchTol;   // 손에 들면 앞뒤 기울기는 넉넉하게
   return { dR, dP, rT, pT, ok: dR < rT && dP < pT, excess: Math.max(dR / rT, dP / pT) };
 }
 // 주차 센서처럼: 기준에 가까울수록 삐 소리가 빨라지고, 맞으면 높은 '딩'
@@ -628,7 +630,7 @@ function renderAll() {
   if (!ready(L)) {
     $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]} · ${SIDE_NAME[store.cur.side]}</p>
       <h3>${oldBase(L) ? '기준을 새로 찍어주세요' : L?.ideal ? '바른 자세를 다시 찍어주세요' : L?.natural ? '바른 자세만 찍으면 돼요' : '기준 촬영이 필요해요'}</h3>
-      <p class="sub">${oldBase(L) ? '몸이 조금 돌아가도 점수가 덜 흔들리게 재는 방법을 바꿨어요. 지난 기록은 그대로 있어요. ' : L?.ideal ? (reversed(L.natural, L.ideal) ? '바른 자세가 평소보다 고개가 더 나온 채로 찍혀서 점수가 거꾸로 나와요. ' : '두 기준 자세가 거의 똑같이 찍혀서 점수를 낼 수 없어요. ') : ''}① 평소 자세 ② 내가 할 수 있는 가장 바른 자세를 한 번씩 찍어두면, 그 사이에서 매번 점수를 매겨요.</p>`;
+      <p class="sub">${oldBase(L) ? '귀를 찾는 방법이 바뀌어서 예전 기준으로는 점수가 맞지 않아요. 지난 기록은 그대로 있어요. ' : L?.ideal ? (reversed(L.natural, L.ideal) ? '바른 자세가 평소보다 고개가 더 나온 채로 찍혀서 점수가 거꾸로 나와요. ' : '두 기준 자세가 거의 똑같이 찍혀서 점수를 낼 수 없어요. ') : ''}① 평소 자세 ② 내가 할 수 있는 가장 바른 자세를 한 번씩 찍어두면, 그 사이에서 매번 점수를 매겨요.</p>`;
   } else if (!last) {
     $('statCard').innerHTML = `<p class="sub">${esc(P.name)} · ${MODE_NAME[store.cur.camMode]} · ${SIDE_NAME[store.cur.side]}</p><h3>기준 촬영 완료</h3><p class="sub">이제 하루 한 번, 편한 시간에 지금 자세를 확인하세요. 자연 자세가 0점, 바른 자세가 100점이에요.</p>`;
   } else {
@@ -1276,8 +1278,9 @@ function showResult(L, m, sc, ok = true) {
     const prev = (L.history || []).slice(-2, -1)[0];
     // 설명은 점수 오른쪽 빈 곳에 둬요 (거북이 장면 아래에 두면 잘려서 옮김)
     const desc = isNaN(s) ? '비교할 수 있는 지표가 없어요. 기준을 다시 찍어주세요.'
-      : (s < 10 ? zeroText(L, m) : TURTLE_TEXT[turtleOf(s)]) + (sc.over.length ? ` ${sc.over[0].name}${hasBatchim(sc.over[0].name) ? '이' : '가'} 바른 자세 기준보다 ${fmtV(sc.over[0], Math.abs(m[sc.over[0].k] - L.ideal[sc.over[0].k]))} 지나쳤어요. 기준만큼이면 충분해요.` : '');
+      : (s < 10 ? zeroText(L, m) : s >= 80 && sc.over.length ? '엄지척!' : TURTLE_TEXT[turtleOf(s)]) + (sc.over.length ? ` ${sc.over[0].name}${hasBatchim(sc.over[0].name) ? '이' : '가'} 기준보다 ${fmtV(sc.over[0], Math.abs(m[sc.over[0].k] - L.ideal[sc.over[0].k]))} 지나쳤어요. 기준만큼이면 충분해요.` : '');
     $('resTop').innerHTML = `<div class="sub">${esc(pname(L))} · ${fmtDate(m.t)}</div>
+      <div class="sub necks">목 각도 <b>${Math.round(m.neck)}°</b> · 평소 ${Math.round(L.natural.neck)}° · 바른 ${Math.round(L.ideal.neck)}°</div>
       <div class="scorerow"><div class="scorebox"><div class="score" style="color:${col}">${isNaN(s) ? '–' : Math.round(s)}</div><div>/ 100점</div><span class="sub">${prev ? `지난번 ${Math.round(prev.score)}점` : '첫 측정'}</span></div>
       <p class="scoretext">${desc}</p></div>`;
   }
